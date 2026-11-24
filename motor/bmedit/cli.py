@@ -52,10 +52,16 @@ def main(argv=None) -> int:
 
     sub.add_parser("system", help="mostrar herramientas detectadas")
 
+    sv = sub.add_parser("serve", help="demonio JSON Lines por stdin/stdout para la app de escritorio (bmedit.ipc/1)")
+    sv.add_argument("--dev", action="store_true", help="solo desarrollo y pruebas: habilita el clip de prueba")
+
     args = ap.parse_args(argv)
     if args.ffmpeg:
         proc.set_ffmpeg(args.ffmpeg)
     try:
+        if args.cmd == "serve":
+            from . import serve
+            return serve.serve(dev=args.dev)
         if args.cmd == "auto":
             from . import auto
             res = auto.run_auto(args.clip, _ws(args), args.owner, args.name, args.format, args.style,

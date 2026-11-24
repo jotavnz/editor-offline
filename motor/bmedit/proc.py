@@ -14,6 +14,8 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 ALLOWED_FORMATS = {"mov", "mp4", "m4a", "3gp", "3g2", "mj2", "matroska", "webm", "avi", "wav", "mp3", "flac", "ogg", "aac"}
@@ -40,6 +42,26 @@ _VERIFIED = False
 
 class MediaRejected(ValueError):
     """The input file is not an accepted media container."""
+
+
+class Cancelled(BaseException):
+    """The person cancelled the job: raised inside the worker thread that owns the cancel token.
+    BaseException on purpose: the `except Exception` fallbacks (GPU -> CPU, report) must not swallow it."""
+
+
+_TLS = threading.local()
+
+
+def set_cancel_token(event) -> None:
+    """Attach a threading.Event to the CURRENT thread: while it is set, run() kills its child and raises Cancelled.
+    Pass None to detach. Other threads and the CLI (no token) behave exactly as before."""
+    _TLS.cancel = event
+
+
+def check_cancel() -> None:
+    ev = getattr(_TLS, "cancel", None)
+    if ev is not None and ev.is_set():
+        raise Cancelled("cancelado por la persona")
 
 
 class ToolError(RuntimeError):
@@ -109,10 +131,46 @@ def run(cmd, timeout=DEFAULT_TIMEOUT, cwd=None, binary_stdout=False) -> subproce
     if isinstance(cmd, (str, bytes)) or not all(isinstance(c, str) for c in cmd):
         raise TypeError("run() exige una lista de argumentos de texto, nunca una cadena de shell")
     kw = dict(capture_output=True, shell=False, timeout=timeout, cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL)
+    tok = getattr(_TLS, "cancel", None)
+    if tok is not None:
+        return _run_cancellable(cmd, tok, timeout, cwd, binary_stdout)
     if binary_stdout:
         return subprocess.run(cmd, **kw)
     cp = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace", **kw)
     if cp.stderr and len(cp.stderr) > MAX_STDERR:
+        cp.stderr = cp.stderr[-MAX_STDERR:]
+    return cp
+
+
+def _run_cancellable(cmd, tok, timeout, cwd, binary_stdout) -> subprocess.CompletedProcess:
+    """Same contract as subprocess.run(capture_output=True), but polls the cancel token and kills the child."""
+    check_cancel()
+    kw = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False, cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL)
+    if not binary_stdout:
+        kw.update(text=True, encoding="utf-8", errors="replace")
+    p = subprocess.Popen(cmd, **kw)
+    t0 = time.monotonic()
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                if tok.is_set():
+                    p.kill()
+                    p.communicate()
+                    raise Cancelled("cancelado por la persona")
+                if timeout is not None and time.monotonic() - t0 > timeout:
+                    p.kill()
+                    p.communicate()
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+    except BaseException:
+        if p.poll() is None:
+            p.kill()
+            p.communicate()
+        raise
+    cp = subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    if not binary_stdout and cp.stderr and len(cp.stderr) > MAX_STDERR:
         cp.stderr = cp.stderr[-MAX_STDERR:]
     return cp
 

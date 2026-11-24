@@ -11,7 +11,7 @@ import re
 import stat
 from pathlib import Path
 
-SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\Z")  # \Z, not $: a trailing newline is not a slug
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 _BAD_CHARS = set('<>"|?*\x00') | {chr(i) for i in range(1, 32)}
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")

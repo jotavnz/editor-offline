@@ -16,7 +16,7 @@ import json
 import os
 import time
 
-from . import (ass, cuts, highlights as hl, hooks, jobqueue, media, perf, project, quality, render, review, sfx,
+from . import (proc, ass, cuts, highlights as hl, hooks, jobqueue, media, perf, project, quality, render, review, sfx,
                timeline, transcribe, voice, whispercpp)
 from .styles import Style, Workspace, resolve_pack
 
@@ -28,10 +28,22 @@ def _log(cb, msg):
         cb(msg)
 
 
+# Stage checkpoints for `progress(step, pct, device)`: the percentage is where the stage STARTS (honest: a stage has no
+# inner percentage). The callback may raise proc.Cancelled to stop the run between stages.
+STEPS = (("import", 2), ("transcribe", 8), ("cuts", 45), ("quality", 52), ("render", 60), ("review", 90), ("report", 96))
+STEP_PCT = dict(STEPS)
+
+
+def _prog(cb, step, device=None):
+    proc.check_cancel()
+    if cb:
+        cb(step, STEP_PCT[step], device)
+
+
 def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id: str, *, hook_text: str | None = None,
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
              model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
-             report: bool = True) -> dict:
+             report: bool = True, progress=None) -> dict:
     t_all = time.perf_counter()
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
@@ -48,6 +60,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                     "hardware": {"cpu": hw["cpu"], "ram_gb": hw["ram_gb"], "gpus": hw["gpus"], "encoders": hw["encoders"]}}
     project.save(proj)
     try:
+        _prog(progress, "import")
         t = time.perf_counter()
         src = project.import_clip(proj, clip)
         timings["import_probe_s"] = round(time.perf_counter() - t, 2)
@@ -64,6 +77,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         words, cues, brand_flags, model_label = [], [], [], None
         need_text = bool(fcfg.get("subtitles", True) or fcfg.get("cuts", True))
         if need_text and has_audio:
+            _prog(progress, "transcribe", routes["transcribe"]["device"])
             t = time.perf_counter()
             wav = proj.work / "audio.wav"
             media.extract_wav(src_path, wav)
@@ -101,6 +115,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                            "words_path": "work/words.json" if words else None, "brand_flags": brand_flags}
 
         # ---- cuts
+        _prog(progress, "cuts")
         t = time.perf_counter()
         silences = []
         pol = cuts.silence_policy(style.data)
@@ -158,6 +173,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                        "reason": f"resaltado: {x['word']} ({x['kind']})", "status": "applied"} for x in hls]
 
         # ---- level-1 correction (measured; nothing is touched when the clip is fine)
+        _prog(progress, "quality")
         t = time.perf_counter()
         qcfg = style.data.get("quality", {})
         fx = {}
@@ -223,8 +239,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                     fonts.append(hp)
 
         # ---- render (export route)
-        t = time.perf_counter()
         rt = routes["export"]
+        _prog(progress, "render", rt["device"])
+        t = time.perf_counter()
         gpu_on = rt["device"] in ("gpu", "cpu+gpu")
         with limits.slot("export"):
             rinfo = render.render_draft(src_path, proj.work, keep, zp, w, h, style.data["canvas"]["fps"], has_audio,
@@ -240,6 +257,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         _log(log, f"Borrador listo en {timings['render_s']} s (codificador {rinfo['encoder']})")
 
         # ---- measure the draft and the corrections after
+        _prog(progress, "review")
         t = time.perf_counter()
         draft = proj.work / "draft.mp4"
         ln = (rinfo.get("loudnorm_measured") or {}).get("input_i")
@@ -281,6 +299,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         timings["total_s"] = round(time.perf_counter() - t_all, 2)
         report_path = None
         if report:
+            _prog(progress, "report")
             t = time.perf_counter()
             try:
                 from . import report as report_mod
@@ -296,7 +315,8 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                 "mode": mode, "corrections_applied": applied, "sfx": len(sfx_plan["placements"])}
     except BaseException as e:
         d["status"] = "new"
-        d["warnings"] = list(d.get("warnings", [])) + [f"Error: {type(e).__name__}: {str(e)[:300]}"]
+        d["warnings"] = list(d.get("warnings", [])) + [
+            "Cancelado por la persona." if isinstance(e, proc.Cancelled) else f"Error: {type(e).__name__}: {str(e)[:300]}"]
         try:
             project.save(proj)
         finally:

@@ -3,7 +3,9 @@
 Same rules as ffmpeg (security review S-01, S-11, S-12):
 - `whisper-cli.exe` and its DLLs are used by absolute path from `<home>/bin/whisper-vulkan/` (or BMEDIT_WHISPER_CPP);
   every file's SHA-256 must match the pin in tools.json, never PATH, never the current directory;
-- the ggml model lives in `<home>/models/` and its SHA-256 is pinned too (hashed once, then a size+mtime stamp);
+- the folder may hold NOTHING executable beyond the pinned files (Windows loads DLLs from the exe's folder first), and no links;
+  the model lives in `<home>/models/` and its SHA-256 is pinned too: hashed in memory once per process (no seal file on disk) and
+  again whenever the size or mtime of ANY pinned file changes;
 - the command is an argument list (shell=False), the child gets the whitelisted environment of `proc.child_env()`
   (no tokens, no proxies) and runs with cwd = a work folder; no network is needed or used (firewall rule applied by Job);
 - the brands of the style go in `--prompt` (REQ-021).
@@ -23,6 +25,7 @@ import wave
 from pathlib import Path
 
 from . import home, proc
+from .paths import is_reparse
 
 LEAD_PUNCT = set("¿¡([{«“‘")
 QUOTES = set("\"'")
@@ -64,24 +67,39 @@ def _verify_files(folder: Path, files: dict) -> None:
 
 
 def _verify_model(path: Path, want: str) -> None:
-    """Hash once (1.5 GB, a few seconds), then trust a size+mtime stamp next to the model."""
-    st = path.stat()
-    stamp = path.with_name(path.name + ".verified")
-    try:
-        s = json.loads(stamp.read_text(encoding="utf-8"))
-        if s.get("sha256", "").lower() == want.lower() and s.get("size") == st.st_size and s.get("mtime_ns") == st.st_mtime_ns:
-            return
-    except (OSError, ValueError):
-        pass
+    """Hash the model (1.5 GB, a few seconds). No seal file on disk: a file-based seal can be forged by restoring size+mtime
+    (security review F-5). The caller caches the result in memory per process, keyed by size+mtime_ns."""
+    if is_reparse(path):
+        raise WhisperCppError(f"{path.name} no puede ser un enlace")
     if proc._sha256(str(path)).lower() != want.lower():
         raise WhisperCppError(f"{path.name} no coincide con el SHA-256 fijado en tools.json; no se usa")
-    try:
-        stamp.write_text(json.dumps({"sha256": want.lower(), "size": st.st_size, "mtime_ns": st.st_mtime_ns}), encoding="utf-8")
-    except OSError:
-        pass
+
+
+EXECUTABLE_EXT = {".dll", ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".msi", ".sys", ".ocx", ".drv", ".cpl", ".pyd"}
+
+
+def _check_folder(folder: Path, files: dict) -> None:
+    """Refuse links and any executable/library that is not pinned (a planted version.dll would be loaded first)."""
+    if is_reparse(folder):
+        raise WhisperCppError("la carpeta de whisper.cpp no puede ser un enlace")
+    allowed = {n.lower() for n in files}
+    for p in folder.iterdir():
+        if is_reparse(p):
+            raise WhisperCppError(f"enlace no permitido en la carpeta de whisper.cpp: {p.name}")
+        if p.is_file() and p.suffix.lower() in EXECUTABLE_EXT and p.name.lower() not in allowed:
+            raise WhisperCppError(f"archivo ejecutable no fijado en la carpeta de whisper.cpp: {p.name}; no se ejecuta")
 
 
 _OK: dict = {}
+
+
+def _stamp(folder: Path, files: dict, model: Path) -> tuple:
+    """(size, mtime_ns) of every pinned file and of the model: any change forces a new hash."""
+    out = []
+    for p in [*(folder / n for n in sorted(files)), model]:
+        st = p.stat()
+        out.append((p.name, st.st_size, st.st_mtime_ns))
+    return tuple(out)
 
 
 def locate(pins: dict | None = None) -> dict:
@@ -97,7 +115,11 @@ def locate(pins: dict | None = None) -> dict:
     model = next((c for c in _candidates("model", mfile) if c.is_file()), None)
     if model is None:
         raise WhisperCppError(f"falta el modelo {mfile}")
-    key = (str(folder), str(model), model.stat().st_mtime_ns, json.dumps(pins, sort_keys=True))
+    _check_folder(folder, pins["files"])          # cheap: runs on every call, never cached
+    try:
+        key = (str(folder), str(model), _stamp(folder, pins["files"], model), json.dumps(pins, sort_keys=True))
+    except OSError as e:
+        raise WhisperCppError(f"falta un archivo fijado de whisper.cpp: {e.filename}")
     if key in _OK:
         return _OK[key]
     _verify_files(folder, pins["files"])

@@ -79,25 +79,54 @@ class Pins(unittest.TestCase):
     def tearDown(self):
         self.p.stop()
 
-    def test_good_pins_pass_and_stamp_is_written(self):
+    def test_good_pins_pass_and_no_seal_file_is_written(self):
         loc = whispercpp.locate(self.pins)
         self.assertTrue(os.path.isabs(loc["exe"]) and os.path.isabs(loc["model"]))
-        self.assertTrue((self.d / "models" / "m.bin.verified").is_file())
+        self.assertFalse((self.d / "models" / "m.bin.verified").exists())      # F-5: nothing forgeable on disk
 
     def test_wrong_exe_dll_or_model_is_refused(self):
         for name in ("bin/whisper-cli.exe", "bin/whisper.dll", "models/m.bin"):
             p = self.d / name
             old = p.read_bytes()
             p.write_bytes(b"tampered")
-            (self.d / "models" / "m.bin.verified").unlink(missing_ok=True)
             with self.assertRaises(whispercpp.WhisperCppError, msg=name):
                 whispercpp.locate(self.pins)
             p.write_bytes(old)
-            (self.d / "models" / "m.bin.verified").unlink(missing_ok=True)
 
     def test_stale_stamp_does_not_trust_a_changed_model(self):
         whispercpp.locate(self.pins)
         (self.d / "models" / "m.bin").write_bytes(b"model-bytez")      # same size, new mtime
+        with self.assertRaises(whispercpp.WhisperCppError):
+            whispercpp.locate(self.pins)
+
+    def test_extra_dll_or_exe_in_the_folder_is_refused_on_every_call(self):
+        whispercpp.locate(self.pins)                                  # clean folder passes (and fills the cache)
+        for name in ("version.dll", "Evil.EXE", "x.bat"):
+            planted = self.d / "bin" / name
+            planted.write_bytes(b"planted")
+            with self.assertRaises(whispercpp.WhisperCppError, msg=name):
+                whispercpp.locate(self.pins)                          # F-3a: not hidden by the cache
+            planted.unlink()
+        (self.d / "bin" / "LEEME.txt").write_text("notas", encoding="utf-8")   # harmless files are fine
+        whispercpp.locate(self.pins)
+
+    def test_replaced_exe_or_dll_after_the_first_locate_is_detected(self):
+        whispercpp.locate(self.pins)
+        for name in ("whisper-cli.exe", "whisper.dll"):
+            p = self.d / "bin" / name
+            old = p.read_bytes()
+            p.write_bytes(b"swapped-bytes-after-first-locate")        # F-3b: size and mtime change -> hashed again
+            with self.assertRaises(whispercpp.WhisperCppError, msg=name):
+                whispercpp.locate(self.pins)
+            p.write_bytes(old)
+            whispercpp.locate(self.pins)
+
+    def test_a_new_process_always_hashes_again(self):
+        # Honest limit (review F-3/F-5, residual risk 5): a same-user attacker who keeps size AND mtime_ns could defeat the
+        # in-process cache; a fresh process (cache empty) always hashes, which is what this asserts.
+        whispercpp.locate(self.pins)
+        whispercpp._OK.clear()
+        (self.d / "bin" / "whisper.dll").write_bytes(b"dll-bytez")
         with self.assertRaises(whispercpp.WhisperCppError):
             whispercpp.locate(self.pins)
 
