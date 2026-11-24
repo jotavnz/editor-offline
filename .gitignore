@@ -43,3 +43,10 @@ settings.json
 workspaces.json
 # Test scratch
 tests/_tmp/
+
+# Electron app (task 2.0)
+app/node_modules/
+app/out/
+app/.hardened-electron/
+app/tests/_tmp/
+app/test-results/

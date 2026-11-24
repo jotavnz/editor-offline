@@ -1,0 +1,30 @@
+/* Tokens reused from mockup/app.css (workspace accent: agency = teal, fcb = amber). */
+:root {
+  --bg: #0f1114; --panel: #16191e; --panel2: #1c2027; --line: #2a2f38;
+  --ctl: #6d7686;
+  --ink: #eceff3; --ink2: #a9b0bb; --ink3: #8a929f;
+  --acc: #3fc1b0; --acc-ink: #04201c; --acc-soft: #16342f;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 22px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: dark;
+}
+body[data-ws="fcb"] { --acc: #e3a948; --acc-ink: #2a1b02; --acc-soft: #3a2c12; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: var(--fs-md)/1.45 var(--font); }
+h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; line-height: 1.25; }
+p { margin: 0; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: var(--r-sm); }
+.muted { color: var(--ink2); }
+.faint { color: var(--ink3); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: var(--acc); color: var(--acc-ink); padding: 8px 14px; border-radius: var(--r-md); font-weight: 600; }
+.skip:focus { top: 8px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 var(--s4); background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { font-size: var(--fs-lg); border-left: 3px solid var(--acc); padding-left: var(--s3); }
+.pill { font-size: var(--fs-xs); padding: 3px 10px; border-radius: 999px; background: var(--acc-soft); color: var(--acc); border: 1px solid var(--acc); }
+.main { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s6) var(--s5); max-width: 720px; }
+.main h1:focus { outline: none; }
