@@ -1,7 +1,24 @@
 {
-  "_comment": "Pinned build of the dedicated ffmpeg/ffprobe copy kept at %LOCALAPPDATA%/bmedit/bin (security review S-12). The engine refuses a binary whose SHA-256 differs.",
-  "ffmpeg": {"version": "9.0.2-full_build (gyan.dev)", "sha256": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
-             "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffmpeg.exe (2026-11-23)"},
-  "ffprobe": {"version": "9.0.2-full_build (gyan.dev)", "sha256": "02264dfa4f56baaa31e443ece8aa16d397f6b008200e7fd184d22b9009e75fd3",
-              "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffprobe.exe (2026-11-23)"}
+ "_comment": "Pinned build of the dedicated ffmpeg/ffprobe copy kept at %LOCALAPPDATA%/bmedit/bin (security review S-12). The engine refuses a binary whose SHA-256 differs.",
+ "ffmpeg": {
+  "version": "9.0.2-full_build (gyan.dev)",
+  "sha256": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
+  "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffmpeg.exe (2026-11-23)"
+ },
+ "ffprobe": {
+  "version": "9.0.2-full_build (gyan.dev)",
+  "sha256": "02264dfa4f56baaa31e443ece8aa16d397f6b008200e7fd184d22b9009e75fd3",
+  "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffprobe.exe (2026-11-23)"
+ },
+ "deep_filter": {
+  "version": "0.5.6 (Rikorose/DeepFilterNet release v0.5.6, 2023-08-31)",
+  "file": "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe",
+  "sha256": "75e11fa16445f560cb6b021521ddb89e89270d13b83089705d98776f58fd7915",
+  "size": 26912256,
+  "source": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-pc-windows-msvc.exe",
+  "digest_published": "none (GitHub API returns digest=null for this 2023 release); hash computed on download 2026-11-24 over HTTPS from the official release",
+  "location": "%LOCALAPPDATA%/bmedit/bin/",
+  "command": "deep-filter.exe -D -o <outdir> <input.wav>   (WAV in work/, 48 kHz mono; add --pf for a stronger post-filter)",
+  "status": "spike R2; not yet wired into the engine"
+ }
 }

@@ -20,6 +20,16 @@ New-NetFirewallRule -DisplayName "BMEdit ffprobe - sin internet" -Direction Outb
 ```
 Python: un `python.exe` de venv lanza el interprete base, asi que una regla por programa sobre el venv no funciona; y bloquear el Python del sistema cortaria internet a todo lo demas. La Fase 2 debe empaquetar el Python embebido oficial dentro de la carpeta de la app para darle su propia regla. Mientras tanto la garantia es la guardia de sockets (`bmedit/guard.py`) y sus pruebas.
 
-## Instalacion pendiente (necesita OK directo de Job en esta conversacion)
-No se creo el venv ni se instalo nada: el mensaje de aprobacion llego por el coordinador, no de Job. Lista propuesta (solo PyPI oficial, versiones exactas, `pip install --require-hashes --only-binary=:all:` con lockfile generado al instalar; hashes NO DISPONIBLES sin red):
-faster-whisper==1.2.1, ctranslate2==4.8.5, numpy==2.4.6 (el de la 3.11 actual), psutil==7.2.2 (solo spike), pytest (version a fijar al instalar), jsonschema (opcional; el motor no lo necesita). Dependencias transitivas de faster-whisper (av, onnxruntime, tokenizers, huggingface-hub...) quedan en el lockfile.
+## Venv dedicado (2026-11-24, aprobado por Job)
+`%LOCALAPPDATA%\bmedit\venv` creado con `venv` desde Python 3.11.9 del sistema. Pasos: `python -I -m pip download --only-binary :all: --index-url https://pypi.org/simple` de `faster-whisper==1.2.1 ctranslate2==4.8.5 numpy==2.4.6 pytest jsonschema` (resolvio pytest 9.2.0, jsonschema 4.26.0) a `%LOCALAPPDATA%\bmedit\wheelhouse`; `motor/requirements.lock` generado con el SHA-256 de cada wheel (34 paquetes con transitivas, un solo indice PyPI); instalacion `python -I -m pip install --require-hashes --only-binary :all: --no-deps --no-index --find-links <wheelhouse> -r motor/requirements.lock` (los hashes se calcularon sobre lo descargado de PyPI; no se cruzaron contra el JSON de PyPI). `pip check`: sin conflictos.
+Notas: `httpx2`, `httpcore2` y `truststore` vienen como transitivas de `huggingface-hub 2.4.0`; `huggingface-hub` sigue sin red por S-05 (modelo cargado por ruta). Pendiente: `pip-audit` y `bandit` (necesitan OK para enviar nombres/versiones a la base de vulnerabilidades).
+Pruebas con el venv: `cd motor` + `BMEDIT_FFMPEG=<ffmpeg dedicado>` + `python -I -m unittest discover -s tests -t .` -> **Ran 60 tests, OK (37.7 s)**; `python -I -m pytest -q tests` -> **60 passed, 51 subtests passed (37.2 s)**. El interprete del sistema ya no hace falta para el motor.
+
+## DeepFilterNet (spike R2)
+`%LOCALAPPDATA%\bmedit\bin\deep-filter-0.5.6-x86_64-pc-windows-msvc.exe`, SHA-256 `75e11fa16445f560cb6b021521ddb89e89270d13b83089705d98776f58fd7915` (en `tools.json`; la release no publica digest). Resultados: `spike/RESULTADOS-R2.md`. Regla de firewall sugerida (Job, administrador): `New-NetFirewallRule -DisplayName "BMEdit deep-filter - sin internet" -Direction Outbound -Program "C:\Users\Job\AppData\Local\bmedit\bin\deep-filter-0.5.6-x86_64-pc-windows-msvc.exe" -Action Block -Profile Any`.
+
+## Biblioteca compartida (spike R7)
+`%LOCALAPPDATA%\bmedit\library\` (66 MB, fuera de git); catalogos y script en `library/`.
+
+## Instalacion (historico)
+La lista propuesta antes del OK de Job quedo cumplida arriba (venv + lockfile); el texto original esta en el historial de git.
