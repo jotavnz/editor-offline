@@ -257,6 +257,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         d["status"] = "draft"
         project.save(proj)
 
+        timings["total_s"] = round(time.perf_counter() - t_all, 2)
         report_path = None
         if report:
             t = time.perf_counter()
