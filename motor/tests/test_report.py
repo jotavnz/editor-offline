@@ -4,7 +4,7 @@ import re
 import unittest
 
 from tests import support as S
-from bmedit import auto, project
+from bmedit import auto, project, proc
 
 TODAY = datetime.date(2026, 11, 24)
 HOOK = '<script>alert(1)</script> & "x"'
@@ -36,7 +36,25 @@ class Report(unittest.TestCase):
         self.assertNotRegex(h, r"(?i)url\(\s*[\"']?https?:")
         for m in re.finditer(r'src="([^"]+)"', h):
             self.assertTrue(m.group(1).startswith("data:image/jpeg;base64,") or m.group(1) == "work/draft.mp4", m.group(1)[:40])
+        self.assertNotRegex(h, r'poster="(?!data:image/jpeg;base64,)')
         self.assertNotIn("<script", h.replace("&lt;script", ""))
+
+    def test_video_player_has_a_poster_and_a_playable_relative_source(self):
+        res, proj = self.runs["oscuro"]
+        h = self.html("oscuro")
+        m = re.search(r'<video[^>]*>', h)
+        self.assertIsNotNone(m)
+        tag = m.group(0)
+        self.assertRegex(tag, r'poster="data:image/jpeg;base64,[A-Za-z0-9+/=]{500,}"')
+        self.assertIn('src="work/draft.mp4"', tag)
+        draft = proj.path("work/draft.mp4")
+        self.assertTrue(draft.is_file())                                     # the relative path resolves from informe.html
+        info = proc.probe_media(draft)
+        v = next(s for s in info["streams"] if s["codec_type"] == "video")
+        self.assertEqual((v["codec_name"], v["pix_fmt"]), ("h264", "yuv420p"))   # plays in Edge/Chrome/Safari without codecs
+        self.assertIn(v["profile"], ("High", "Main", "Constrained Baseline", "Baseline"))
+        head = draft.read_bytes()[:4096 * 64]
+        self.assertTrue(0 <= head.find(b"moov") < head.find(b"mdat") if b"mdat" in head else head.find(b"moov") >= 0)  # faststart
 
     def test_hostile_text_is_escaped(self):
         h = self.html("oscuro")

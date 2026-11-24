@@ -37,6 +37,36 @@ def detect_silences(src, noise_db: float, min_silence: float, duration: float) -
     return out
 
 
+def silence_policy(style_data: dict) -> dict:
+    """Single source of truth for pauses (REQ-032/082), read by BOTH the cut pass and the review.
+    `rules.max_silence_spoken` is the longest pause allowed in spoken output; silences at or above it are detected and cut
+    (`detect_min` = the smaller of the style's `silence.min_silence` and that limit, so nothing between the two is left
+    behind). A cut leaves `pad` on each side, so the pause left at a join is `residual` = 2 x pad; a style whose residual
+    reaches the limit contradicts itself (`consistent` False) and the engine says so."""
+    sc = style_data["silence"]
+    limit = float(style_data.get("rules", {}).get("max_silence_spoken", sc["min_silence"]))
+    return {"noise_db": float(sc["noise_db"]), "limit": limit, "detect_min": min(float(sc["min_silence"]), limit),
+            "residual": 2 * float(sc["pad"]), "consistent": 2 * float(sc["pad"]) < limit}
+
+
+def quantize_keep(segs, fps, duration: float) -> list:
+    """Snap kept spans outward to the frame grid (never inside a word's audio, <= 1 frame each side) and merge spans that
+    touch. With every span a whole number of frames the video length equals the audio length (no per-cut rounding)."""
+    if not fps or fps <= 0:
+        return list(segs)
+    import math
+    out = []
+    for s, e in segs:
+        a = max(0.0, math.floor(s * fps + 1e-6) / fps)
+        b = min(round(duration * fps) / fps if duration * fps > 1 else duration, math.ceil(e * fps - 1e-6) / fps)
+        if b > a:
+            if out and a - out[-1][1] < 0.5 / fps:
+                out[-1] = (out[-1][0], max(out[-1][1], b))
+            else:
+                out.append((a, b))
+    return out
+
+
 def speech_segments(silences, duration: float, pad: float, min_seg: float) -> list:
     """Pure function: complement of the silences, padded and merged (jumpcut.speech_segments)."""
     segs, cur = [], 0.0
@@ -118,22 +148,27 @@ def subtract(segs, removals) -> list:
     return out
 
 
-def snap_to_word_gaps(segs, words, removals) -> list:
+def snap_to_word_gaps(segs, words, removals, silences=()) -> list:
     """REQ-033: a cut boundary never falls inside a word. A boundary inside a kept word moves outward to
-    keep the whole word; inside a removed word it moves to the word's edge on the removed side."""
+    keep the whole word; inside a removed word it moves to the word's edge on the removed side. A boundary that the
+    audio proves to be silent (inside a detected silence) stays: transcribers stretch a word's end into the pause and
+    snapping to that estimate would put the pause back."""
     def removed(w):
         mid = (w["start"] + w["end"]) / 2
         return any(r["start"] <= mid <= r["end"] for r in removals)
 
     eps = 0.005
+
+    def silent(t):
+        return any(a - eps <= t <= b + eps for a, b in silences)
     out = []
     for s, e in segs:
         for w in words:
-            if w["start"] + eps < s < w["end"] - eps:
+            if w["start"] + eps < s < w["end"] - eps and not silent(s):
                 s = w["end"] if removed(w) else w["start"]
                 break
         for w in words:
-            if w["start"] + eps < e < w["end"] - eps:
+            if w["start"] + eps < e < w["end"] - eps and not silent(e):
                 e = w["start"] if removed(w) else w["end"]
                 break
         if e > s:
@@ -163,7 +198,7 @@ def split_long(segs, words, max_hold: float) -> list:
     return out
 
 
-def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True) -> dict:
+def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True, fps=None) -> dict:
     """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason","confidence"}...], "proposals": [...]}.
     Cuts are the removed spans. With word times, fillers and repeated takes come from `fillers.analyze`
     (context rules, reason and confidence per decision): only those at or above APPLY_THRESHOLD are applied;
@@ -185,11 +220,12 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
         for r in removals:
             r.setdefault("confidence", 0.8)
     segs = [(s, e) for s, e in subtract(segs, removals) if e - s > 0]
-    segs = snap_to_word_gaps(segs, words, removals)
+    segs = snap_to_word_gaps(segs, words, removals, silences)
     segs = [(s, e) for s, e in segs if e - s >= silence_cfg["min_seg"]]
     if not segs:
         raise NoSpeech("Despues de quitar muletillas y repeticiones no queda habla.")
     segs = split_long(segs, words, silence_cfg["max_hold"])
+    segs = quantize_keep(segs, fps, duration)
     cuts = []
     pos = 0.0
     bounds = segs + [(duration, duration)]
@@ -201,7 +237,7 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
             cuts.append({"start": round(pos, 3), "end": round(s, 3), "reason": "; ".join(dict.fromkeys(reasons))[:190],
                          "confidence": conf, "kind": hit[0].get("kind", "removal") if hit else "silence"})
         pos = max(pos, e)
-    return {"keep": [(round(s, 3), round(e, 3)) for s, e in segs], "cuts": cuts, "proposals": proposals}
+    return {"keep": [(round(s, 6), round(e, 6)) for s, e in segs], "cuts": cuts, "proposals": proposals}
 
 
 def total(keep) -> float:

@@ -117,6 +117,17 @@ def contact_sheet(draft: Path, outdir: Path, dur: float) -> list:
     return out
 
 
+def poster_frame(draft: Path, outdir: Path, dur: float):
+    """base64 JPEG of one frame of the draft for the <video poster>: without it a browser that has not decoded a frame
+    yet (preload=metadata, headless captures) paints the player black. ~1 s in, so it is past a fade or a black start."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    out = outdir / "poster.jpg"
+    t = min(1.0, max(0.0, dur / 2))
+    r = proc.run_ffmpeg(["-y", "-loglevel", "error", "-ss", f"{t:.2f}"], [draft],
+                        ["-an", "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", str(out)])
+    return _jpg_b64(out) if r.returncode == 0 else None
+
+
 def before_after_frames(src: Path, outdir: Path, dur: float, chain: str) -> list:
     """[(time_s, before_b64, after_b64)] at 25/50/75 % of the source, the second one through the correction chain."""
     outdir.mkdir(parents=True, exist_ok=True)
@@ -231,6 +242,7 @@ def build_report(proj, style, ws) -> Path:
             worst = "warn"
 
     sheet = contact_sheet(draft, rep, dur_out) if draft.is_file() else []
+    poster = poster_frame(draft, rep, dur_out) if draft.is_file() else None
     chain = quality.vf_chain({"video_pre": ",".join(i["filter"] for i in items_v if i["applied"] and i["filter"]
                                                     and not i["id"] == "stabilize" and not i["id"] == "sharpen" and not i["id"] == "lut"),
                               "video_post": next((i["filter"] for i in items_v if i["id"] == "sharpen" and i["applied"]), None)})
@@ -256,7 +268,8 @@ def build_report(proj, style, ws) -> Path:
              f'<div class="stat"><b class="mono">{e(fnum(meas.get("lufs"), 1))} LUFS</b><span>volumen (objetivo {e(style.data["audio"]["lufs"])})</span></div>'
              f'<div class="stat"><b class="mono">{e(fnum(t.get("total_s"), 0))} s</b><span>tiempo total del proceso</span></div></div>')
     if draft.is_file():
-        p.append('<div style="margin-top:12px"><video controls preload="metadata" src="work/draft.mp4" aria-label="Borrador"></video></div>')
+        poster_attr = f' poster="data:image/jpeg;base64,{poster}"' if poster else ""
+        p.append(f'<div style="margin-top:12px"><video controls preload="metadata" playsinline{poster_attr} src="work/draft.mp4" aria-label="Borrador"></video></div>')
     p.append("</section>")
 
     p.append(f'<section aria-label="Semaforo de reglas"><h2>Reglas del estilo (semaforo)</h2>{_lights(d.get("review", {}).get("checks", []))}</section>')

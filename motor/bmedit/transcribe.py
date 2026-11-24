@@ -87,7 +87,7 @@ def clean_words(words) -> list:
     return out
 
 
-def transcribe(wav, *, lang="es", brands=(), model_name="medium", model_path=None, backend=None, cpu_threads=0) -> dict:
+def transcribe(wav, *, lang="es", brands=(), model_name="medium", model_path=None, backend=None, cpu_threads=0, label=None) -> dict:
     prompt = initial_prompt(brands)
     if backend is None:
         model_dir = find_local_model(model_name, model_path)
@@ -95,7 +95,7 @@ def transcribe(wav, *, lang="es", brands=(), model_name="medium", model_path=Non
         model_label = f"faster-whisper-{model_name}"
     else:
         res = backend(wav, lang, prompt)
-        model_label = "injected"
+        model_label = label or "injected"
     words = clean_words(res["words"])
     return {"model": model_label, "lang": lang, "duration": res.get("duration"),
             "segments": res.get("segments", []), "words": words,

@@ -21,6 +21,7 @@ ALLOWED_FILTERS = {"trim", "setpts", "crop", "scale", "setsar", "atrim", "asetpt
                    "eq", "colorchannelmixer", "hqdn3d", "cas", "unsharp", "vidstabtransform", "lut3d",
                    "highpass", "bandreject", "deesser", "afftdn"}
 MAX_GRAPH_BYTES = 2_000_000
+FRAME_EPS = 0.003
 
 
 def fnum(x) -> str:
@@ -154,7 +155,9 @@ def full_graph(keep, zooms, w: int, h: int, fps: int, has_audio: bool, loud, luf
         vsrc = "[vsrc]"
     for i, (s, e) in enumerate(keep):
         z = float(zooms[i % len(zooms)])
-        v = f"{vsrc}trim=start={fnum(s)}:end={fnum(e)},setpts=PTS-STARTPTS"
+        # frame-aligned spans (cuts.quantize_keep): shift the video trim back 3 ms so the frame sitting exactly on the end is
+        # excluded and the one on the start is kept, whatever float rounding says; the audio keeps the exact times
+        v = f"{vsrc}trim=start={fnum(max(0.0, s - FRAME_EPS))}:end={fnum(max(0.0, e - FRAME_EPS))},setpts=PTS-STARTPTS"
         if z > 1.0001:
             v += (f",crop=iw/{fnum(z)}:ih/{fnum(z)}:(iw-iw/{fnum(z)})/2:(ih-ih/{fnum(z)})*0.3,"
                   f"scale={out_w}:{out_h}:flags=lanczos,setsar=1")

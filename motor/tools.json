@@ -20,5 +20,25 @@
   "location": "%LOCALAPPDATA%/bmedit/bin/",
   "command": "deep-filter.exe -D -o <outdir> <input.wav>   (WAV in work/, 48 kHz mono; add --pf for a stronger post-filter)",
   "status": "spike R2; not yet wired into the engine"
+ },
+ "whisper_cpp": {
+  "version": "whisper.cpp v1.9.6 (commit 96ec4d98), built by us with -DGGML_VULKAN=1 (spike M8)",
+  "dir": "whisper-vulkan",
+  "exe": "whisper-cli.exe",
+  "location": "%LOCALAPPDATA%/bmedit/bin/whisper-vulkan/",
+  "files": {
+   "whisper-cli.exe": "736ca5fd3b6afb9c5bc98a22a7f5dc188b286cfa27c17e9ff7a573e85032ae8d",
+   "whisper.dll": "8cc814003c0d9f5c57f708f94e0155d26c8b257368310097ae95fb4c30e15f25",
+   "ggml.dll": "ba6c046227cd10299777d9078984428dabfbb8c78d5eb31f5db7e34958213d94",
+   "ggml-base.dll": "35bdfa2bc27a5c309b90dea4651a7cfed05edbeb80ed13213974ef4824fe438c",
+   "ggml-cpu.dll": "17982316438a027a09a819e948eb107eb2e389d519869038352f6e96b79944fd",
+   "ggml-vulkan.dll": "739a4db1476e4dbbcb17c1e69ace5b92c51f76eb4e650c835eea46985660d463"
+  },
+  "model": {
+   "file": "ggml-medium.bin",
+   "location": "%LOCALAPPDATA%/bmedit/models/",
+   "sha256": "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+   "source": "huggingface.co/ggerganov/whisper.cpp (SHA-1 verified against the official README; SHA-256 equals the HF ETag)"
+  }
  }
 }

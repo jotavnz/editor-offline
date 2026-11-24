@@ -98,7 +98,8 @@ class Router(unittest.TestCase):
         for k in ("cpu", "ram_gb", "gpus", "encoders", "filters", "backends"):
             self.assertIn(k, hw)
         self.assertIn("signalstats", hw["filters"])
-        self.assertFalse(hw["backends"]["whisper-cpp-vulkan"])
+        from bmedit import whispercpp
+        self.assertEqual(hw["backends"]["whisper-cpp-vulkan"], whispercpp.available())
         rs = perf.routes("auto", hw)
         self.assertEqual(set(rs), set(perf.TASKS))
 

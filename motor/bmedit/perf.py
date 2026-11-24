@@ -4,7 +4,7 @@ automatic CPU fallback, local settings and the measured-speed log.
 Modes: auto (Automatico), split (Repartir CPU + GPU), gpu_first (Priorizar GPU), cpu_only (Solo CPU).
 Tasks: transcribe, silences, proxy, quality, export, max_quality.
 The table below is the one in the mockup (screen 13). A GPU route is only taken when a real GPU path exists on this
-machine; otherwise the router says CPU and why (e.g. GPU transcription needs whisper.cpp Vulkan, not installed yet).
+machine; otherwise the router says CPU and why (e.g. GPU transcription needs the pinned whisper.cpp Vulkan build and model).
 No speed-up is ever claimed without a measurement: `speed_summary()` reads what this PC actually did."""
 from __future__ import annotations
 
@@ -138,14 +138,14 @@ def detect(force: bool = False) -> dict:
         r = proc.run_ffmpeg(["-hide_banner"], [], ["-filters"])
         have = {f for f in VIDEO_FILTERS if f" {f} " in r.stdout}
         encs = _encoders()
-        from . import transcribe
+        from . import transcribe, whispercpp
         try:
             model = str(transcribe.find_local_model("medium"))
         except Exception:
             model = None
         backends = {
             "faster-whisper-cpu": bool(importlib.util.find_spec("faster_whisper")) and model is not None,
-            "whisper-cpp-vulkan": False,    # pending the Vulkan SDK / compile (spike R8): the route plugs in here later
+            "whisper-cpp-vulkan": whispercpp.available(),   # pinned binary + model present and SHA-256 verified (spike M8)
             "deepfilternet": proc.deepfilter_path() is not None,
         }
         _HW = {"cpu": {"name": cpu_names[0] if cpu_names else platform.processor() or "desconocido", "threads": os.cpu_count()},
@@ -164,7 +164,7 @@ def gpu_path(task: str, hw: dict):
     if task == "transcribe":
         if hw["backends"].get("whisper-cpp-vulkan"):
             return True, "whisper-cpp-vulkan", ""
-        return False, None, "la transcripcion en GPU aun no esta instalada (whisper.cpp con Vulkan pendiente)"
+        return False, None, "la transcripcion en GPU no esta disponible (whisper.cpp con Vulkan no esta instalado o no coincide con el SHA-256 fijado)"
     if task == "quality":
         return False, None, "los filtros de imagen y voz corren en CPU (nlmeans_vulkan aun no esta conectado)"
     if task == "proxy":

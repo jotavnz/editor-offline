@@ -17,10 +17,10 @@ import os
 import time
 
 from . import (ass, cuts, highlights as hl, hooks, jobqueue, media, perf, project, quality, render, review, sfx,
-               timeline, transcribe, voice)
+               timeline, transcribe, voice, whispercpp)
 from .styles import Style, Workspace, resolve_pack
 
-PENDING_NOTE = "Pendiente en fases siguientes: vista previa con proxy, Calidad maxima y transcripcion en GPU."
+PENDING_NOTE = "Pendiente en fases siguientes: vista previa con proxy y Calidad maxima."
 
 
 def _log(cb, msg):
@@ -30,7 +30,7 @@ def _log(cb, msg):
 
 def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id: str, *, hook_text: str | None = None,
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
-             model_path=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
+             model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
              report: bool = True) -> dict:
     t_all = time.perf_counter()
     timings = {}
@@ -69,12 +69,29 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
             media.extract_wav(src_path, wav)
             timings["wav_s"] = round(time.perf_counter() - t, 2)
             t = time.perf_counter()
-            with limits.slot("transcribe"):
-                tr = transcribe.transcribe(wav, lang=style.data["lang"], brands=style.data.get("keep_case", []),
-                                           model_path=model_path, backend=backend)
-            timings["transcribe_s"] = round(time.perf_counter() - t, 2)
             rt_t = routes["transcribe"]
-            perf.log_speed("transcribe", rt_t["device"], timings["transcribe_s"], dur, backend=rt_t["backend"], note=rt_t["note"])
+            lang_t, brands_t = style.data["lang"], style.data.get("keep_case", [])
+
+            def cpu_fn():
+                return transcribe.transcribe(wav, lang=lang_t, brands=brands_t, model_path=model_path, backend=backend)
+            gpu_fn = None
+            if rt_t["device"] == "gpu":
+                # an injected CPU backend (tests) disables the real GPU one; gpu_backend injects a fake GPU path
+                gb = gpu_backend or (whispercpp.make_backend() if backend is None else None)
+                if gb is not None:
+                    def gpu_fn():
+                        return transcribe.transcribe(wav, lang=lang_t, brands=brands_t, backend=gb, label="whisper.cpp-medium-vulkan")
+            with limits.slot("transcribe"):
+                tr, dev_t, note_t = perf.execute("transcribe", rt_t, gpu_fn, cpu_fn, lambda m: _log(log, m))
+            timings["transcribe_s"] = round(time.perf_counter() - t, 2)
+            timings["transcribe_device"] = dev_t
+            be_t = "whisper-cpp-vulkan" if dev_t == "gpu" else "faster-whisper-cpu"
+            perf.log_speed("transcribe", dev_t, timings["transcribe_s"], dur, backend=be_t, note=note_t or rt_t["note"])
+            if note_t or (dev_t == "cpu" and rt_t["device"] != "cpu"):
+                routes["transcribe"] = dict(rt_t, device="cpu", backend="faster-whisper-cpu", note=note_t or rt_t["note"])
+                d["routing"]["tasks"] = routes
+                if note_t:
+                    warnings.append(note_t)
             words, cues, brand_flags, model_label = tr["words"], tr["segments"], tr["brand_flags"], tr["model"]
             (proj.work / "words.json").write_text(json.dumps({"model": model_label, "lang": tr["lang"], "segments": cues,
                                                               "words": words}, ensure_ascii=False), encoding="utf-8")
@@ -86,12 +103,14 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         # ---- cuts
         t = time.perf_counter()
         silences = []
+        pol = cuts.silence_policy(style.data)
+        if not pol["consistent"]:
+            warnings.append(f"El estilo es incoherente: dejar {pol['residual']:g} s de relleno en cada corte no cabe en el limite de pausa de {pol['limit']:g} s.")
         if fcfg.get("cuts", True) and has_audio:
-            sc = style.data["silence"]
-            silences = cuts.detect_silences(src_path, sc["noise_db"], sc["min_silence"], dur)
+            silences = cuts.detect_silences(src_path, pol["noise_db"], pol["detect_min"], dur)
         try:
             plan = cuts.plan_cuts(dur, silences, words, cues, style.data["silence"], style.data.get("fillers", []),
-                                  enable=bool(fcfg.get("cuts", True) and has_audio))
+                                  enable=bool(fcfg.get("cuts", True) and has_audio), fps=src.get("fps"))
         except cuts.NoSpeech as e:
             warnings.append(f"{e} Se conserva el clip completo.")
             plan = {"keep": [(0.0, float(dur))], "cuts": []}
@@ -223,7 +242,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         # ---- measure the draft and the corrections after
         t = time.perf_counter()
         draft = proj.work / "draft.mp4"
-        m = review.measure_output(draft, style.data["silence"]["noise_db"])
+        ln = (rinfo.get("loudnorm_measured") or {}).get("input_i")
+        gain = (style.data["audio"]["lufs"] - float(ln)) if ln is not None else 0.0
+        m = review.measure_output(draft, pol["noise_db"], pol["limit"], gain_db=gain)
         after_v, after_a = {}, {}
         with limits.slot("cpu_light"):
             if any(i["applied"] for i in items_v):
