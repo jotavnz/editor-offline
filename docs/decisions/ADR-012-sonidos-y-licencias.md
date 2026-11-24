@@ -1,6 +1,6 @@
 # ADR-012: Sonidos, música y fuentes incluidos — inventario y licencias
 
-- Estado: Aceptada · 2026-11-23
+- Estado: Aceptada · 2026-11-23 · **Actualizada por ADR-015 (2026-11-24):** un solo paquete de recursos (sonidos, LUTs, fuentes) compartido por la agencia y la oficina FCB en `<app>/recursos/`; lo que tiene permiso pendiente va a `<app>/recursos/pendientes/`, desactivado (ver `docs/licencias-permiso-pendiente.md`). Uso interno: la licencia no excluye; los datos de clientes siguen separados.
 
 ## Regla
 Todo recurso incluido en un paquete tiene una entrada en `sounds.json` / `assets.json` con: archivo, SHA-256, origen, autor, licencia, URL de origen y estado:

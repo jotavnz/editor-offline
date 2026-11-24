@@ -1,6 +1,6 @@
 # Diseño: Editor de Video Offline
 
-Versión 0.2 · 2026-11-23 (Automático primero, estilos, sonidos, calidad de imagen y audio, rendimiento CPU/GPU) · Ver decisiones en `decisions/ADR-001..014` y fases en `plan/fases.md`.
+Versión 0.3 · 2026-11-24 (reusar antes que construir, recursos compartidos entre oficinas) · Ver decisiones en `decisions/ADR-001..015` y fases en `plan/fases.md`.
 
 ## 1. Resumen de arquitectura
 
@@ -165,7 +165,8 @@ Los valores por defecto del estilo Gabriel salen de los scripts actuales y de `r
 
 | Origen | Ruta | Contenido |
 |---|---|---|
-| Incluido en la app | `<app>/styles/base-barketing/` | Solo reglas genéricas (cortes, subtítulos, gancho), fuentes OFL, 19 SFX con sus licencias. **Sin datos de clientes** |
+| Incluido en la app | `<app>/styles/base-barketing/` | Solo reglas genéricas (cortes, subtítulos, gancho). **Sin datos de clientes** |
+| **Recursos compartidos** (agencia y oficina FCB, decisión de Job 2026-11-24) | `<app>/recursos/` (`sonidos/`, `luts/`, `fuentes/`, `assets.json`) y `<app>/recursos/pendientes/` (permiso pendiente, desactivado) | Un solo paquete de sonidos, LUTs y fuentes para ambas oficinas; cada archivo con hash, origen, licencia y estado (ADR-012, ADR-015) |
 | Espacio agencia, compartido | `Agenc.IA - v1/estilos-video/<pack>/` | Estilos de la casa Barketing |
 | Cliente de la agencia | `Agenc.IA - v1/clientes/<cliente>/estilo-video/<pack>/` | Estilo de ese cliente |
 | Espacio oficina FCB | `agenc-ia-main/marcas/<marca>/estilo-video/<pack>/` | `gabriel-cache`, `zimaxx` |
@@ -200,6 +201,25 @@ Módulos (Python, sin interfaz):
 | `analyze_ref` (L) | estilo desde ejemplo (ADR-011) | `reference-edit-teardown.md` |
 | `enhance_ai` (L) | Calidad máxima: Real-ESRGAN / RIFE ncnn-vulkan | nuevo, tras aprobación |
 | `suggest` (L) | clips y ganchos con LLM local, validados contra la transcripción | `yt-shorts`, `hookscore.py` |
+
+### Componentes reusados (ADR-015)
+
+Cada pieza externa vive detrás de una interfaz del motor para poder cambiarla sin tocar el resto. Lo marcado "permiso pendiente" está apagado por defecto (`docs/licencias-permiso-pendiente.md`).
+
+| Interfaz del motor | Implementación por defecto | Alternativas / opcionales | Entrega |
+|---|---|---|---|
+| `Transcriber` | faster-whisper `medium` CPU | `large-v3-turbo` o `turbo-latam` convertidos a CT2 (según R1); CrisperWhisper (permiso pendiente); whisper.cpp Vulkan / Const-me (R8) | Librería; modelos con hash |
+| `VoiceActivity` | Silero VAD v6 incluido en faster-whisper + `silencedetect` | — | Ya instalado |
+| `TakeDetector` | Reglas de `deadair.py` + lógica copiada de ai-video-editor (MIT) | CrisperWhisper para muletillas literales | Código copiado (`motor/ORIGEN.md`) |
+| `CaptionWriter` | pysubs2 → ASS → libass en ffmpeg | — | Librería |
+| `VoiceCleaner` | DeepFilterNet `deep-filter.exe` | `afftdn` de ffmpeg; `arnndn` + rnnoise-models (permiso pendiente) | Ejecutable con hash |
+| `Enhancer` (Nivel 1) | Filtros de ffmpeg | `nlmeans_vulkan` | ffmpeg fijado |
+| `Upscaler` / `Interpolator` (Nivel 2) | Real-ESRGAN-ncnn-vulkan / rife-ncnn-vulkan | Modelos RIFE: permiso pendiente | Ejecutables con hash |
+| `Reframer` | MediaPipe face detection + suavizado de PyAutoFlip + PySceneDetect | — | Librerías + modelo `.tflite` con hash |
+| `RefAnalyzer` | PySceneDetect + librosa + RapidOCR + KMeans | beat_this | Librerías |
+| `Suggester` | llama.cpp `llama-server` Vulkan + Qwen3 GGUF | Qwen3-VL-4B para hoja de contactos | Ejecutable + modelo con hash |
+| `TimelineExport` | JSON + .srt + .ass | OpenTimelineIO | Librería |
+| UI | Base elegida en R4 (CutScript, dawn-cut o nueva) | react-timeline-editor, dnd-kit, wavesurfer.js | npm con lockfile |
 
 ### 5.0 Pasada automática y enrutamiento por dispositivo
 
