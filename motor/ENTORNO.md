@@ -33,3 +33,9 @@ Pruebas con el venv: `cd motor` + `BMEDIT_FFMPEG=<ffmpeg dedicado>` + `python -I
 
 ## Instalacion (historico)
 La lista propuesta antes del OK de Job quedo cumplida arriba (venv + lockfile); el texto original esta en el historial de git.
+
+## Fase 1 completa (2026-11-24)
+- Pruebas: `python -I -m unittest discover -s tests -t .` desde `motor/` -> 169 OK (~170 s).
+- Lanzador: `Editar automatico.bat` (una linea; menus en Python). Arrastrar clips o abrirlo sin argumentos (dialogo de archivos). Limite de cmd, no corregible en un .bat: un `&` SIN comillas parte la linea y un `%VARIABLE%` definido se expande antes de que corra nada; con nombres entre comillas (como los pasa el shell cuando hay espacios) todo llega intacto (prueba `test_launcher`).
+- Ajustes y registro locales (fuera de git): `%LOCALAPPDATA%\bmedit\settings.json`, `workspaces.json`, `speed-log.jsonl` (`BMEDIT_HOME` lo cambia).
+- Transcripcion en GPU: la ruta ya existe en `perf.py` (`whisper-cpp-vulkan`); se activa al detectarse el backend.
