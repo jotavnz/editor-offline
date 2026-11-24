@@ -114,6 +114,8 @@ Carpeta: `app/` dentro de este repo (`app/src/main`, `app/src/preload`, `app/src
 | **2.6** | **Ajustes → Rendimiento** igual al boceto: 4 modos, tabla por tarea desde `perf.table` (no escrita en la UI), columna "Medido en esta PC", videos a la vez 1-3, hardware detectado, fila "Falta modelo" | Cambiar de modo cambia la tabla y el dispositivo en el registro; forzar fallo del codificador GPU vuelve a CPU |
 | **2.7** | **Lanzador `Abrir Editor.bat`** de una sola línea (S-04), Python embebido oficial para darle regla de firewall propia (pendiente en `motor/ENTORNO.md`) y pruebas E2E completas | Job hace el flujo completo en ambos espacios sin internet |
 
+Estado 2.1 (2026-11-24): HECHA en lo funcional. `bmedit serve` (protocolo `bmedit.ipc/1`) en `motor/bmedit/serve.py`; cliente, controlador, protocolo `bmedit-media://` real y panel de depuración en `app/`. Pendiente: nueva revisión de `security-guardian` (condición 5 de la firma 2.0) antes de fusionar a otra rama; la fase 2.3 agrega arrastrar un archivo real (la ruta solo entra por `source.path` de `job.start`, ya implementado y probado en el motor).
+
 Reglas de la fase: ninguna pantalla se escribe antes de aprobar la 2.0; transcripciones, ganchos y nombres de archivo se muestran con nodos de React (nunca `dangerouslySetInnerHTML`; prueba con `<img src=x onerror=...>`); `data-testid` en todos los controles (`app-harmonize`).
 
 ### Contrato IPC UI ↔ motor (borrador v0, se cierra en la tarea 2.1)

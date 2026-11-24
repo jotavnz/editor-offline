@@ -50,3 +50,14 @@ app/out/
 app/.hardened-electron/
 app/tests/_tmp/
 app/test-results/
+
+# Review F-6 (dev-security-rules section 4): more secret and binary patterns
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+# Binaries (whisper/ffmpeg copies must live in %LOCALAPPDATA%\bmedit\bin, never in git)
+*.exe
+*.dll
+app/playwright-report/
+app/dist/
