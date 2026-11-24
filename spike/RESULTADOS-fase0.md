@@ -51,8 +51,18 @@ Notas:
 - M1: 0.72-0.85x tiempo real en CPU -> cumple RNF-04 (<= 1.0x) y está muy lejos del umbral de revisión de ADR-003 (2x). Un video de 5 min se transcribe en ~4 min. ADR-003 se confirma provisionalmente; whisper.cpp Vulkan (M8) solo valdría la pena si se busca el perfil "rápido".
 - M4/M5: exportar 1 min cuesta ~20 s y el proxy ~2.5 s por minuto con CPU: suficientes para el MVP. h264_amf como opción "rápido" (menos RAM), libx264 por defecto por tamaño/calidad (a comparar con material real).
 
-## M8 · whisper.cpp Vulkan (GPU) · 2026-11-23 · BLOQUEADO (sin medir)
-- Consultados los releases oficiales de `ggml-org/whisper.cpp` (`gh release list/view`, ultimos 30). Ultimo: v1.9.6 (2026-11-23) sin assets publicados; ultima compilacion con binarios: b5907 (2026-11-20).
-- Binarios Windows oficiales disponibles: `whisper-bin-x64/Win32` (CPU), `whisper-blas-bin-x64/Win32` (CPU+OpenBLAS), `whisper-bin-win-cuda-*` (solo NVIDIA), `whisper-bin-win-cpu-arm64`, `whisper-bin-win-opencl-adreno-arm64` (Qualcomm). NINGUNO con Vulkan, en ninguna de las 30 versiones revisadas.
-- No se descargo ni instalo nada. Para medir GPU AMD haria falta compilar desde el codigo oficial con `-DGGML_VULKAN=1`: CMake, Visual Studio Build Tools (C++), Vulkan SDK (LunarG) y el codigo fuente (tamanos aproximados, a confirmar al instalar: CMake ~40 MB, Build Tools C++ varios GB, Vulkan SDK ~0.3-1 GB), mas el modelo ggml medium de `huggingface.co/ggerganov/whisper.cpp` (~1.5 GB) y opcionalmente q5_0 (~540 MB).
-- Estado: pendiente de decision de Job. Los textos "falta medir" del mockup y el estado de M8 en `docs/plan/fases.md` no se tocaron.
+## M8 · whisper.cpp Vulkan (GPU) · 2026-11-24 · MEDIDO
+- Compilado desde el codigo oficial `ggml-org/whisper.cpp` v1.9.6 (commit 96ec4d98), CMake 4.4.4 + VS Build Tools 2022 (MSVC 14.44) + Vulkan SDK 1.4.363.0, `-DGGML_VULKAN=1`, Release, solo `whisper-cli`. `auditar-repo.py`: sin hallazgos relevantes para el build. Modelo `ggml-medium.bin` (1.53 GB) con SHA-1 verificado contra el README oficial.
+- Log confirma el dispositivo: `ggml_vulkan: 0 = AMD Radeon RX 6800 XT (AMD proprietary driver) ... fp16: 1` y `whisper_backend_init_gpu: using Vulkan0 backend` (modelo cargado en VRAM, 1533 MB).
+- Entrada: audio 16 kHz mono extraido de clip_a/clip_b; `-l es`, sin VAD. Tiempo de pared del proceso completo (incluye carga del modelo 2-3 s).
+| Config | Clip | Corrida 1 | Corrida 2 | Factor (corrida 2) | RAM pico |
+|---|---|---|---|---|---|
+| whisper.cpp Vulkan RX 6800 XT | A (74.2 s) | 13.0 s (1ª vez: compila cache de shaders) | 8.6 s | 0.12x | ~0.33 GB (+1.5 GB VRAM) |
+| whisper.cpp Vulkan | B (296.7 s) | 28.5 s | 28.9 s | 0.097x | ~0.35 GB |
+| whisper.cpp CPU (`-ng`) | A | 60.8 s | n/m | 0.82x | ~2.3 GB |
+| faster-whisper int8 CPU (M1) | A / B | 56.0 s / 250.6 s | 56.2 s / 213.9 s | 0.76x / 0.72-0.85x | ~1.6 GB |
+- Velocidad: la GPU es ~6.5x (A) a ~8x (B) mas rapida que la CPU; un minuto de audio tarda ~6-7 s. Un video de 5 min se transcribe en ~30 s. Ademas libera la CPU (~0.3 GB de RAM contra 1.6-2.3 GB). whisper.cpp en CPU rinde igual que faster-whisper (60.8 s vs 56 s en A).
+- Marcas de tiempo: `-ojf` entrega tiempos por token (319 tokens en A, 1275 en B, `offsets` en ms y probabilidad `p`); tiempos por palabra con `-ml 1 -sow` o agrupando tokens. Suficiente para subtitulos palabra por palabra (a validar la precision en Fase 1).
+- Calidad (texto vs faster-whisper, misma voz sintetica): similitud de palabras 0.93 en A y 0.93 en B (difflib). Los mismos fallos de siempre ("K Super..." por "como", "Marketing" por "Barketing"); varia en 4-24 palabras por puntuacion y uniones. Calidad en voz real y marcas sigue pendiente (M2). Sin llamadas de red del CLI (no se uso red durante las corridas; no se aislo con firewall).
+- Conclusion: ADR-003/ADR-013 pueden usar whisper.cpp Vulkan como motor GPU. Quedan por decidir: distribuir el binario compilado por nosotros (ver ruta y SHA-256 en `spike/tools/INSTALADO.md`) y la primera ejecucion mas lenta (cache de shaders ~5 s).
+- Pitfall de compilacion en Windows: la ruta larga del proyecto rompe el sub-build de shaders (limite 250 caracteres); se compilo con el directorio de build en `C:\wcb`.

@@ -486,7 +486,7 @@ $("#expGo").addEventListener("click",function(){
 /* ---------- rendimiento CPU / GPU (contenido de la Fase 0, sin cambios) ---------- */
 var perfMode="auto",PN={auto:"Automático",split:"Repartir CPU + GPU",gpu:"Priorizar GPU",cpu:"Solo CPU"};
 var tasks=[
-  ["Transcribir (Whisper)",{auto:"gpu",split:"gpu",gpu:"gpu",cpu:"cpu"},"CPU ≈ 0,75× la duración · GPU ⚠ falta medir"],
+  ["Transcribir (Whisper)",{auto:"gpu",split:"gpu",gpu:"gpu",cpu:"cpu"},"CPU ≈ 0,75× la duración · GPU ≈ 0,1× la duración (medido)"],
   ["Detectar silencios y cortes",{auto:"cpu",split:"cpu",gpu:"cpu",cpu:"cpu"},"< 1 s"],
   ["Vista previa liviana",{auto:"cpu",split:"cpu",gpu:"gpu",cpu:"cpu"},"≈ 2,5 s por minuto"],
   ["Luz, color y ruido",{auto:"cpu",split:"cpu",gpu:"gpu",cpu:"cpu"},"⚠ falta medir"],

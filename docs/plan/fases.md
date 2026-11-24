@@ -59,7 +59,7 @@ Herramientas de cadena de suministro para todos los spikes (ya instalado o de Py
 ### 0.B Requiere OK de Job (descarga cuando haya internet + aduana)
 | # | Medición | Descarga |
 |---|---|---|
-| M8 | **whisper.cpp con Vulkan en la RX 6800 XT** (candidato principal de GPU para transcribir): velocidad, CPU libre, calidad de marcas y tiempos por palabra frente a M1-M2 | Binario oficial de whisper.cpp con Vulkan + modelo GGML `medium` |
+| M8 | **whisper.cpp con Vulkan en la RX 6800 XT** (candidato principal de GPU para transcribir): velocidad, CPU libre, calidad de marcas y tiempos por palabra frente a M1-M2 | Binario oficial de whisper.cpp con Vulkan + modelo GGML `medium`. **MEDIDO 2026-11-24**: compilado de v1.9.6; GPU ≈ 0,10-0,12× tiempo real (≈ 6-7 s por minuto) vs CPU ≈ 0,8×; texto equivalente a faster-whisper; calidad en marcas reales sigue en M2. Ver `spike/RESULTADOS-fase0.md`. |
 | M10 | (Si se adelanta la Fase 7) llama.cpp Vulkan con modelo 7-8B Q4: tokens/s y calidad | Binario oficial + GGUF |
 | M13 | (Antes de la Fase 6) Real-ESRGAN y RIFE ncnn-vulkan: segundos por minuto y calidad | Binarios oficiales + modelos |
 | — | Verificar licencias: página de origen de los 19 SFX (Pixabay) y de la música Mixkit/YouTube Audio Library (ADR-012) | Nada se descarga: solo se consultan y guardan las páginas |
