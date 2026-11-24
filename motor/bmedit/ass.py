@@ -82,6 +82,13 @@ def group_words(words, short: int, keep: dict, lower: bool, max_words: int = 2):
     return groups
 
 
+def hl_color(hex_rgb: str) -> str:
+    """#RRGGBB -> ASS &HBBGGRR& (the style schema validates it; checked again here)."""
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", hex_rgb):
+        hex_rgb = "#FFE600"
+    return ("&H" + hex_rgb[5:7] + hex_rgb[3:5] + hex_rgb[1:3] + "&").upper()
+
+
 def _style_line(name, family, size, shadow, back):
     if not _FAMILY_RE.match(family):
         raise ValueError("nombre de fuente invalido")
@@ -90,7 +97,7 @@ def _style_line(name, family, size, shadow, back):
 
 
 def build_ass(width: int, height: int, words, style: dict, fmt_cfg: dict, *, keep_case=(), hook_lines=None,
-              hook_duration=None, total_duration=None) -> str:
+              hook_duration=None, total_duration=None, highlights=()) -> str:
     """`words` are on the OUTPUT timeline. Returns the .ass text with the caption and hook styles."""
     width, height = int(width), int(height)
     sub, hook = style["subtitles"], style.get("hook_text")
@@ -103,11 +110,16 @@ def build_ass(width: int, height: int, words, style: dict, fmt_cfg: dict, *, kee
         groups = group_words(words, int(sub["short_len"]), keep, bool(sub["lower"]), int(sub["max_words"]))
         x, y = width // 2, int(height * float(fmt_cfg.get("subtitle_y", sub["y"])))
         max_gap = float(sub.get("max_gap", 0.6))
+        hl_times = [float(h) for h in highlights]
+        hl_tag = "{\\c" + hl_color(style.get("highlights", {}).get("color", "#FFE600")) + "}"
         for idx, (text, s, e) in enumerate(groups):
+            s0, e0 = s, e
             if idx + 1 < len(groups):
                 nxt = groups[idx + 1][1]
                 e = nxt if nxt - e <= max_gap else e
-            events.append(f"Dialogue: 0,{ts(s)},{ts(e)},Sub,,0,0,0,,{{\\pos({x},{y})}}{ass_escape(text)}")
+            hl = any(s0 - 0.001 <= h <= e0 + 0.001 for h in hl_times)
+            tag = hl_tag if hl else ""
+            events.append(f"Dialogue: 0,{ts(s)},{ts(e)},Sub,,0,0,0,,{{\\pos({x},{y})}}{tag}{ass_escape(text)}")
     if hook_lines and hook and fmt_cfg.get("hook_text"):
         hcfg = fmt_cfg["hook_text"]
         size = round(width * float(hook["size_pct_w"]) / 100)

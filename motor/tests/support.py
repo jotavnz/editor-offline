@@ -87,3 +87,43 @@ def make_workspace(kind="agency", owner="cliente-demo", name="espacio"):
     root = tmpdir(f"ws-{kind}-{name}")
     (root / ("clientes" if kind == "agency" else "marcas") / owner).mkdir(parents=True)
     return Workspace(name, kind, root)
+
+
+TEX = "geq=lum='118+40*sin(X*X/9000+Y/13)+35*sin(Y*Y/7000-X/17)+20*cos(X*Y/3000)':cb=128:cr=128"  # non periodic: the stabiliser needs it
+GRID = "drawgrid=w=40:h=40:t=2:c=white@0.6"
+_KIND_VF = {
+    "clean": "",
+    "dark": ",eq=brightness=-0.22",
+    "blue": ",colorchannelmixer=rr=0.7:bb=1.25",
+    "noisy": ",noise=alls=28:allf=t",
+    "soft": ",gblur=sigma=9",
+}
+
+
+def make_textured(path, seconds=6, kind="clean", size=(360, 640), audio=True, burst=(3.0, 2.0), audio_filter=None,
+                  audio_inputs=()):
+    """Synthetic clip with a smooth, detailed, neutral texture (no problems) or one injected problem:
+    kind = clean | dark | blue | noisy | soft | shaky. Voice stand-in: 300 Hz tone bursts."""
+    w, h = size
+    if kind == "shaky":
+        base = f"nullsrc=s={w + 40}x{h + 40}:r=30:d={seconds},format=yuv420p,{TEX},{GRID},crop={w}:{h}:20+14*sin(t*7):20+11*cos(t*9)"
+    else:
+        base = f"nullsrc=s={w}x{h}:r=30:d={seconds},format=yuv420p,{TEX},{GRID}{_KIND_VF[kind]}"
+    inputs = [("lavfi", base)]
+    post = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p"]
+    if audio:
+        period, on = burst
+        af = f"sine=frequency=300:duration={seconds}:sample_rate=48000,volume='if(lt(mod(t,{period}),{on}),1,0)':eval=frame"
+        if audio_filter:
+            af += "," + audio_filter
+        inputs.append(("lavfi", af))
+        for extra in audio_inputs:
+            inputs.append(("lavfi", extra))
+        if audio_inputs:
+            n = 1 + len(audio_inputs)
+            post += ["-filter_complex", "".join(f"[{i + 1}:a]" for i in range(n)) + f"amix=inputs={n}:normalize=0[am]",
+                     "-map", "0:v", "-map", "[am]"]
+        post += ["-c:a", "aac", "-b:a", "160k"]
+    r = proc.run_ffmpeg(["-y", "-loglevel", "error"], inputs, [*post, "-shortest", os.fspath(path)])
+    assert r.returncode == 0, r.stderr
+    return Path(path)

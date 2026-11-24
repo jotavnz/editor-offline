@@ -156,3 +156,36 @@ def probe_media(path) -> dict:
     if not names or not names <= ALLOWED_FORMATS:
         raise MediaRejected(f"Formato de contenedor no permitido: {sorted(names)}")
     return info
+
+
+# ---------------------------------------------------------------- DeepFilterNet (voice cleanup, spike R2)
+def deepfilter_path():
+    """Absolute path of the pinned deep-filter binary, or None when it is not installed / not the pinned build.
+    Search: BMEDIT_DEEPFILTER, <home>/bin, %LOCALAPPDATA%/bmedit/bin. The SHA-256 in tools.json must match."""
+    pin = _load_pins().get("deep_filter", {})
+    name, want = pin.get("file"), pin.get("sha256")
+    if not name or not want:
+        return None
+    from . import home
+    cands = []
+    if os.environ.get("BMEDIT_DEEPFILTER"):
+        cands.append(Path(os.environ["BMEDIT_DEEPFILTER"]))
+    try:
+        cands.append(home.home_dir() / "bin" / name)
+    except ValueError:
+        pass
+    if os.environ.get("LOCALAPPDATA"):
+        cands.append(Path(os.environ["LOCALAPPDATA"]) / "bmedit" / "bin" / name)
+    for c in cands:
+        if c.is_absolute() and not str(c).startswith("\\\\") and c.is_file():
+            if _sha256(str(c)).lower() == want.lower():
+                return str(c)
+    return None
+
+
+def run_deepfilter(wav_in, out_dir, timeout=1800) -> subprocess.CompletedProcess | None:
+    """deep-filter -D -o <out_dir> <wav_in> (the model is inside the exe; no network). None if unavailable."""
+    exe = deepfilter_path()
+    if not exe:
+        return None
+    return run([exe, "-D", "-o", os.path.abspath(os.fspath(out_dir)), os.path.abspath(os.fspath(wav_in))], timeout=timeout)

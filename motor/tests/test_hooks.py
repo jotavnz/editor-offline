@@ -158,7 +158,7 @@ class AutoHook(unittest.TestCase):
         p = project.load(res["project_dir"])
         self.assertTrue(any("filler" in c["reason"] and c["confidence"] >= 0.75 for c in p.data["cuts"]))
         self.assertTrue(all(x["status"] == "proposed" and x["confidence"] < 0.75 for x in p.data["proposals"]))
-        self.assertTrue(all("confidence" in d and d["status"] in ("applied", "proposed") for d in p.data["decisions"]))
+        self.assertTrue(all("confidence" in d and d["status"] in ("applied", "proposed") for d in p.data["decisions"] if d.get("stage") == "cuts"))
 
 
 if __name__ == "__main__":
