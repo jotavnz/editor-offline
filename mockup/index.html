@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor Offline · Maqueta</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-ws="agency">
+<a class="skip" href="#main">Saltar al contenido</a>
+
+<nav id="demo" aria-label="Navegación de la maqueta"><span class="tag">Maqueta</span>
+ <span class="stsel"><label for="stSel">Estado de ejemplo</label><select id="stSel" aria-label="Estado de ejemplo para esta maqueta"></select></span>
+</nav>
+
+<div id="app">
+ <header id="top">
+  <div class="mark" aria-hidden="true">BE</div>
+  <span class="brand">Editor Offline</span>
+  <button class="ws" id="wsChip" data-go="1" title="Cambiar de espacio de trabajo"><i aria-hidden="true"></i><span id="wsName">Barketing Media</span> <small>· cambiar</small></button>
+  <nav class="topnav" aria-label="Principal">
+    <button data-go="2">Biblioteca</button>
+    <button data-go="3">Nuevo video</button>
+    <button data-go="10">Estilos</button>
+    <button data-go="11">Ajustes</button>
+  </nav>
+  <span class="sp"></span>
+  <span class="offline" title="Este programa no necesita internet para editar"><b aria-hidden="true"></b>Sin internet: todo en esta PC</span>
+  <button class="iconbtn" id="keysBtn" aria-label="Ver atajos de teclado" title="Atajos de teclado (?)">?</button>
+ </header>
+
+<main id="main" tabindex="-1">
+
+<!-- 1 · ESPACIO -->
+<section class="screen" id="s1" aria-labelledby="t1"><div class="pad">
+  <h1 id="t1" tabindex="-1">¿En qué espacio vas a trabajar?</h1>
+  <p class="muted" style="margin-top:4px">Se abre un espacio a la vez. Solo verás los clientes, estilos y videos de ese espacio.</p>
+  <div class="pick">
+   <article class="wscard" style="--c:#3fc1b0" aria-labelledby="wa">
+     <span class="chip acc">Último uso: hoy, 3:40 p. m.</span>
+     <h2 id="wa">Barketing Media</h2>
+     <div class="muted">Agencia y sus clientes</div>
+     <div class="path">D:\Agencia\clientes\…</div>
+     <ul><li>2 clientes de ejemplo</li><li>Estilo base Barketing</li><li>24 videos</li></ul>
+     <button class="btn pri" data-ws="agency" data-go="2">Abrir Barketing Media</button>
+   </article>
+   <article class="wscard" id="wcFcb" style="--c:#e3a948" aria-labelledby="wf">
+     <span class="chip">Último uso: ayer</span>
+     <h2 id="wf">Oficina FCB</h2>
+     <div class="muted">Marcas de la oficina</div>
+     <div class="path">D:\OficinaFCB\marcas\…</div>
+     <div class="notice bad" data-st="ruta" role="alert" style="margin:0 0 var(--s4)"><span class="lt bad" aria-hidden="true">✕</span><div><div class="t">No se encuentra la carpeta de este espacio</div><div class="d">¿Está conectado el disco D:? Conéctalo y vuelve a intentarlo. No se borró nada.</div></div><span></span></div>
+     <ul><li>2 marcas de ejemplo (Marca A, Marca B)</li><li>Estilos propios de la oficina</li><li>31 videos</li></ul>
+     <button class="btn pri" id="fcbOpen" data-ws="fcb" data-go="2">Abrir Oficina FCB</button>
+   </article>
+  </div>
+  <div class="lock"><b>Separación por diseño.</b> Nada de la oficina FCB aparece en la agencia, ni al revés. Copiar un estilo de un espacio a otro exige una confirmación aparte.</div>
+  <label class="chk" style="margin-top:18px"><input type="checkbox" checked><span>Recordar el último espacio al abrir el programa</span></label>
+</div></section>
+
+<!-- 2 · BIBLIOTECA -->
+<section class="screen" id="s2" aria-labelledby="t2"><div class="pad">
+ <div class="head"><div><h1 id="t2" tabindex="-1">Biblioteca</h1><p id="libSub"></p></div><span class="sp"></span>
+  <button class="btn pri" data-go="3">+ Nuevo video</button></div>
+ <div class="filters" id="libFilters" role="search">
+  <input type="search" id="fq" placeholder="Buscar por nombre…" aria-label="Buscar video por nombre" style="width:240px">
+  <select id="fc" aria-label="Cliente"></select>
+  <select id="fs" aria-label="Estado"><option value="">Cualquier estado</option><option>Sin editar</option><option>Borrador</option><option>Revisado</option><option>Exportado</option></select>
+  <select id="fd" aria-label="Fecha"><option value="">Cualquier fecha</option><option value="7">Últimos 7 días</option></select>
+  <button class="btn ghost sm" id="fclear" hidden>Quitar filtros</button>
+  <span class="sp"></span><button class="btn ghost sm" data-mock="Maqueta: aquí se abre la carpeta del espacio en el Explorador.">Abrir carpeta</button>
+ </div>
+ <div id="libBody" aria-live="polite"></div>
+ <div class="empty" id="libEmpty" data-st="empty" hidden>
+  <h2>Aquí aparecerán tus videos</h2>
+  <p>Todavía no hay ningún video en este espacio. Empieza con un clip y el programa hace el primer borrador solo.</p>
+  <ol><li><b>1.</b> Suelta un clip</li><li><b>2.</b> El programa edita</li><li><b>3.</b> Tú revisas</li><li><b>4.</b> Exportas</li></ol>
+  <button class="btn pri lg" data-go="3">Crear mi primer video</button>
+  <p class="faint" style="font-size:var(--fs-xs)">Tus clips originales se copian y nunca se modifican.</p>
+ </div>
+ <div class="empty" id="libNone" hidden>
+  <h2>No hay videos con esos filtros</h2><p>Prueba con otro nombre o quita los filtros.</p>
+  <button class="btn" id="fclear2">Quitar filtros</button>
+ </div>
+</div></section>
+
+<!-- 3 · NUEVO VIDEO -->
+<section class="screen" id="s3" aria-labelledby="t3"><div class="pad narrow">
+ <div class="head"><div><h1 id="t3" tabindex="-1">Nuevo video</h1><p>Suelta tus clips y pulsa un botón: el programa edita con el estilo y tú revisas.</p></div><div data-flow="1"></div></div>
+ <ol class="steps" id="steps" aria-label="Pasos para crear el video">
+  <li class="step on" aria-current="step"><b>1</b>Tus clips</li><li class="step"><b>2</b>Cliente y nombre</li><li class="step"><b>3</b>Estilo y modo</li></ol>
+
+ <div class="wpane on" id="wp0">
+  <div class="drop" id="drop" role="group" aria-labelledby="dropT">
+   <span class="big" id="dropT">Suelta aquí tus clips</span>
+   <span>o elígelos en tu PC. Acepta mp4, mov, mkv y webm.</span>
+   <div class="acts"><button class="btn" id="pick">Elegir archivos…</button><button class="btn ghost" id="sample">Usar un clip de ejemplo</button></div>
+   <input type="file" id="file" accept="video/*" multiple hidden>
+  </div>
+  <div class="notice bad" id="badFile" data-st="badfile" role="alert" style="margin-top:var(--s3)"><span class="lt bad" aria-hidden="true">✕</span><div><div class="t">No se puede usar «presupuesto.docx»</div><div class="d">No es un video. Elige archivos mp4, mov, mkv o webm.</div></div><span></span></div>
+  <ul class="clips" id="clipList" aria-label="Clips agregados"></ul>
+  <p class="note" id="clipNote" hidden>Los clips se copian a la carpeta del video (raw/) y nunca se modifican.</p>
+ </div>
+
+ <div class="wpane" id="wp1">
+  <div class="card" style="padding:var(--s5)">
+   <div class="twocol">
+    <div><label for="cli" id="cliLbl">Cliente</label><select id="cli" style="width:100%"></select></div>
+    <div><label for="nom">Nombre corto del video</label><input id="nom" value="reseña-producto-01" style="width:100%" aria-describedby="nomHelp nomErr" autocomplete="off">
+     <div class="note" id="nomHelp">Letras, números y guiones. Se usa para la carpeta.</div>
+     <div class="err" id="nomErr" hidden><span aria-hidden="true">✕</span><span>Escribe un nombre corto para el video.</span></div></div>
+   </div>
+   <div class="pathbox" style="margin-top:var(--s4)">Se guardará en: <span id="pathOut"></span><br><span class="faint">raw/ · work/ · final/ se crean solos</span></div>
+  </div>
+ </div>
+
+ <div class="wpane" id="wp2">
+  <div class="notice warn" id="nModel" data-st="model" role="alert"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">Falta el modelo de transcripción «preciso»</div><div class="d">Sin internet no se puede bajar. Cópialo desde otro disco o PC a D:\BMEdit\modelos\ (ver Ajustes), o usa el «rápido» solo para este video.</div></div><div class="acts"><button class="btn sm" data-go="11">Ir a Ajustes</button><button class="btn sm pri" id="useFast">Usar el rápido</button></div></div>
+  <div class="notice bad" id="nDisk" data-st="disk" role="alert"><span class="lt bad" aria-hidden="true">✕</span><div><div class="t">No hay espacio suficiente en D:\</div><div class="d">Quedan 0,4 GB (valor de ejemplo). Libera espacio o elige otra carpeta de trabajo antes de crear el video.</div></div><div class="acts"><button class="btn sm" data-mock="Maqueta: aquí se elige otra carpeta de trabajo.">Elegir otra carpeta</button></div></div>
+  <fieldset><legend id="fmtL">Formato del video</legend>
+   <div class="fmts" id="fmts" role="radiogroup" aria-labelledby="fmtL"></div></fieldset>
+  <label for="stySel">Estilo</label><select id="stySel" style="min-width:320px"></select>
+  <fieldset style="margin-top:var(--s5)"><legend id="modeL">¿Cómo quieres trabajar?</legend>
+   <div class="modes" id="modes" role="radiogroup" aria-labelledby="modeL">
+    <button class="mode" role="radio" aria-checked="true" data-mode="auto"><b>Automático · recomendado</b><span class="muted">El programa edita con las reglas del estilo y te entrega un borrador. La revisión final siempre es tuya.</span></button>
+    <button class="mode" role="radio" aria-checked="false" data-mode="asis"><b>Asistido</b><span class="muted">Tú decides los cortes leyendo la transcripción; el programa propone y pone subtítulos y gancho.</span></button>
+   </div></fieldset>
+  <div class="summary" id="sumAuto"><b>Qué hará el programa:</b> escuchar y transcribir, quitar silencios y muletillas, elegir un gancho, poner subtítulos palabra por palabra, ajustar el volumen. Después te muestra la <b>Revisión</b>; nada se exporta sin tu aprobación.</div>
+ </div>
+
+ <div class="wfoot">
+  <button class="btn" id="wBack" disabled>Atrás</button>
+  <span class="sp"></span>
+  <span class="why" id="wWhy" role="status"></span>
+  <button class="btn" id="wNext">Siguiente</button>
+  <button class="btn pri lg" id="wGo" aria-describedby="wWhy">Editar automáticamente</button>
+ </div>
+</div></section>
+
+<!-- 4 · PROCESANDO -->
+<section class="screen" id="s4" aria-labelledby="t4"><div class="pad">
+ <div class="head"><div><h1 id="t4" tabindex="-1">Procesando <span class="proj-name">reseña-producto-01</span></h1><p data-nst="fail">Puedes seguir trabajando en otra cosa; avisaremos cuando esté listo.</p><p data-st="fail">El procesamiento se detuvo. Tus clips originales no se tocaron.</p></div><div data-flow="2"></div><span class="sp"></span>
+  <button class="btn" id="pauseBtn" data-nst="fail">Pausar</button><button class="btn" id="cancelBtn" data-nst="fail">Cancelar</button><button class="btn pri" data-go="8" data-nst="fail">Ver la revisión (demo)</button></div>
+ <div class="notice warn" data-st="gpu" role="status"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">La tarjeta de video falló y el programa siguió con el procesador</div><div class="d">Pasó en «Renderizar el borrador». El resultado es el mismo; puede tardar más. Quedó anotado en el proyecto. Puedes seguir trabajando.</div></div><div class="acts"><button class="btn sm" data-go="11">Ver Rendimiento</button></div></div>
+ <div class="proc">
+  <div class="card"><div id="psteps" role="list" aria-label="Pasos del procesamiento"></div>
+   <div class="errbox" data-st="fail" role="alert">
+    <div class="row2" style="justify-content:flex-start;gap:var(--s3);align-items:flex-start"><span class="lt bad" aria-hidden="true">✕</span><div>
+     <div class="t">No se pudo transcribir el clip</div>
+     <div class="muted" style="font-size:var(--fs-sm)">La transcripción se detuvo en 0:48: el audio se corta en ese punto. Lo anterior se guardó.</div></div></div>
+    <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)"><button class="btn pri" data-go="4:normal">Reintentar</button><button class="btn" data-mock="Maqueta: reintenta solo con el procesador.">Reintentar solo con el procesador</button><button class="btn ghost" data-go="2">Volver a la Biblioteca</button></div>
+    <details class="det"><summary>Ver detalles técnicos</summary><pre>transcribir: error en 0:48 (audio corto: 0 muestras)
+clip: clip-grabacion-a.mp4 · dispositivo: GPU → respaldo CPU
+registro: work\registro.txt</pre></details>
+   </div>
+  </div>
+  <div class="sidecol">
+   <div class="card cardp"><h2 class="sh">Esta PC</h2>
+    <div class="meter"><div class="t"><span>Procesador</span><span class="mono">62 %</span></div><div class="bar" role="progressbar" aria-label="Uso del procesador" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"><i style="width:62%"></i></div></div>
+    <div class="meter"><div class="t"><span>Tarjeta de video</span><span class="mono" id="gpuTxt">38 %</span></div><div class="bar" role="progressbar" aria-label="Uso de la tarjeta de video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" id="gpuBar"><i style="width:38%"></i></div></div>
+    <div class="meter"><div class="t"><span>Memoria</span><span class="mono">14 / 64 GB</span></div><div class="bar" role="progressbar" aria-label="Memoria en uso" aria-valuemin="0" aria-valuemax="64" aria-valuenow="14"><i style="width:22%"></i></div></div>
+    <div class="note">Valores de ejemplo. Los tiempos reales se medirán en la Fase 0.</div></div>
+   <div class="card cardp"><h2 class="sh">Cola de trabajos</h2>
+    <div class="qrow"><span>reseña-producto-01</span><span class="chip acc" id="qState">En curso</span></div>
+    <div class="qrow"><span>pov-playa-02</span><span class="chip">En espera</span></div></div>
+   <div class="offline" style="align-self:flex-start"><b aria-hidden="true"></b>Todo en esta PC, sin internet</div>
+  </div>
+ </div>
+</div></section>
+
+<!-- 5 · EDITOR (también pantallas 6 y 7: pestañas Cortes y Subtítulos) -->
+<section class="screen" id="s5" aria-label="Editor"><div class="ed">
+ <div class="edbar">
+  <h1 class="sr">Editor de <span class="proj-name">reseña-producto-01</span></h1>
+  <button class="btn sm ghost" data-go="2">← Biblioteca</button>
+  <span class="title proj-name">reseña-producto-01</span><span class="chip warn">Borrador</span>
+  <span class="sp"></span>
+  <span class="saved" id="saved" role="status">Guardado automáticamente</span>
+  <button class="btn sm" id="undo" disabled><span aria-hidden="true">↶</span> Deshacer</button>
+  <button class="btn sm" id="redo" disabled><span aria-hidden="true">↷</span> Rehacer</button>
+  <button class="btn sm pri" data-go="8">Revisar y exportar <span aria-hidden="true">→</span></button>
+ </div>
+ <div class="col l">
+  <div class="ph"><h2 class="sh">Transcripción</h2></div>
+  <div class="legend" aria-label="Cómo leer la transcripción">
+   <span class="k"><span class="w fill" aria-hidden="true">eh</span> muletilla</span>
+   <span class="k"><span class="w cut" aria-hidden="true">este</span> cortada</span>
+   <span class="k"><span class="w brand" aria-hidden="true">sol</span> marca</span>
+  </div>
+  <div class="note" style="padding:8px 14px 0;margin:0">Clic en una palabra la corta; otro clic la recupera. Flechas para moverte, Ctrl+Z para deshacer.</div>
+  <div class="tr" id="tr" role="group" aria-label="Transcripción del video, palabra por palabra"></div>
+ </div>
+ <div class="stage">
+  <div class="frame" id="frame" role="img" aria-label="Vista previa del video con subtítulos y gancho">
+   <div class="head1"></div><div class="body1"></div><div class="bottle"></div><div class="safe"></div>
+   <div class="hookt" id="hookt">LO PROBÉ UNA SEMANA Y ESTO PASÓ</div>
+   <div class="sub" id="subt" style="bottom:24%"></div>
+  </div>
+  <div class="ctrl">
+   <div class="row">
+    <button class="btn" id="rev" aria-label="Retroceder (J)" title="Retroceder (J)">◀◀</button>
+    <button class="btn" id="play" aria-label="Reproducir (Espacio)" title="Reproducir / pausar (Espacio)">▶</button>
+    <button class="btn" id="fwd" aria-label="Adelantar (L)" title="Adelantar (L)">▶▶</button>
+    <span class="mono" id="timeTxt" aria-live="off">0:01 / 1:18</span>
+    <span class="chip" id="rateChip" hidden>×1</span>
+   </div>
+   <div class="row">
+    <span class="chip" title="Vista rápida de baja calidad; la exportación sale en calidad completa">Vista rápida</span>
+    <button class="chip" id="safeBtn" aria-pressed="true">Zona segura: visible</button>
+    <span class="chip mono" id="ioChip" title="Marcas de entrada (I) y salida (O)">Entrada — · Salida —</span>
+   </div>
+  </div>
+ </div>
+ <div class="col r">
+  <div class="tabs" role="tablist" aria-label="Paneles del editor">
+   <button role="tab" id="tab-insp" aria-selected="true" aria-controls="pv-insp" data-pv="insp">Inspector</button>
+   <button role="tab" id="tab-cuts" aria-selected="false" aria-controls="pv-cuts" data-pv="cuts" tabindex="-1">Cortes</button>
+   <button role="tab" id="tab-subs" aria-selected="false" aria-controls="pv-subs" data-pv="subs" tabindex="-1">Subtítulos</button>
+  </div>
+  <div class="panel-view on" id="pv-insp" role="tabpanel" aria-labelledby="tab-insp"><div class="insp">
+   <div class="chip acc" id="selChip" style="align-self:flex-start" role="status">Seleccionado: gancho 0:00</div>
+   <div class="field"><label for="alt">Altura del subtítulo</label><input id="alt" type="range" min="10" max="60" value="24" aria-valuetext="24 % desde abajo"><div class="row2"><span class="muted">Desde abajo</span><span class="mono" id="altv">24 %</span></div></div>
+   <div class="field"><label for="hk">Texto de gancho</label><input id="hk" value="Lo probé una semana y esto pasó" style="width:100%" maxlength="60">
+    <div class="note">Se muestra los primeros segundos. No agregues promesas que el video no diga.</div></div>
+   <div class="field"><div class="lbl" id="altL">Otros ganchos propuestos</div><div class="picker" id="hooks" role="radiogroup" aria-labelledby="altL"></div></div>
+   <div class="field"><div class="lbl">Momento</div><div class="mono">0:00,0 → 0:03,2</div></div>
+   <div class="field"><label for="stl">Estilo</label><select id="stl" style="width:100%"></select></div>
+   <div class="note">Si un subtítulo tapa el producto, súbelo solo en ese tramo.</div>
+  </div></div>
+  <div class="panel-view" id="pv-cuts" role="tabpanel" aria-labelledby="tab-cuts">
+   <div class="ph"><h2 class="sh">Cortes propuestos</h2><span class="sp"></span><button class="btn sm pri" id="accAll">Aplicar todos</button></div>
+   <div class="cutsum" role="status" aria-live="polite"><b class="mono" id="cutSaved">Ahorras 11,4 s</b><div class="muted" style="font-size:var(--fs-xs)" id="cutSub"></div></div>
+   <ul class="cutlist" id="cutList" aria-label="Lista de cortes"></ul>
+   <div class="note" style="padding:10px 14px">Con un corte seleccionado: <kbd>A</kbd> aplicar · <kbd>R</kbd> rechazar · <kbd>↑</kbd><kbd>↓</kbd> moverte.</div>
+  </div>
+  <div class="panel-view" id="pv-subs" role="tabpanel" aria-labelledby="tab-subs">
+   <div class="ph"><h2 class="sh">Palabras y tiempos</h2></div>
+   <div class="insp">
+    <div class="field"><div class="lbl">Marcas y nombres propios</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip acc">Marca A</span><span class="chip acc">Línea Sol</span><button class="chip warn" data-mock="Maqueta: aquí se corrige la palabra dudosa.">1 por revisar: «sol»</button></div></div>
+    <table aria-label="Palabras con su tiempo" style="font-size:var(--fs-sm)">
+     <thead><tr><th>Palabra</th><th class="n">Inicio</th><th class="n">Fin</th></tr></thead>
+     <tbody class="mono" id="wordTb"></tbody></table>
+    <div class="row2" style="justify-content:flex-start"><button class="btn sm" disabled data-w>Unir</button><button class="btn sm" disabled data-w>Separar</button><button class="btn sm" disabled data-w>Corregir</button></div>
+    <div class="note" id="wordHint">Elige una palabra de la tabla para unirla, separarla o corregirla.</div>
+    <div class="field"><div class="lbl">Altura por tramo</div><div class="mono">0:00–0:40 · 24 %<br>0:41–0:55 · <b>32 %</b> (ajustado)</div></div>
+   </div>
+  </div>
+ </div>
+ <div class="tl" id="tl" role="group" aria-label="Línea de tiempo">
+  <div class="names"><div></div><div>Video + cortes</div><div>Subtítulos</div><div>Textos y gráficos</div><div>Sonidos</div></div>
+  <div class="lanes" id="lanes">
+   <div class="ruler" id="ruler" role="slider" tabindex="0" aria-label="Posición en el video" aria-valuemin="0" aria-valuemax="78" aria-valuenow="1" aria-valuetext="0:01"></div>
+   <div class="lane" id="lv" role="group" aria-label="Video y cortes"></div><div class="lane" id="ls" role="group" aria-label="Subtítulos"></div><div class="lane" id="lt" role="group" aria-label="Textos y gráficos"></div><div class="lane" id="la" role="group" aria-label="Sonidos"></div>
+   <div class="markio" id="markIn" hidden></div><div class="markio" id="markOut" hidden></div>
+   <div class="playhead" id="ph" aria-hidden="true"></div>
+  </div>
+  <div class="tlfoot"><span><kbd>Espacio</kbd> reproducir</span><span><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> atrás · pausa · adelante</span><span><kbd>I</kbd><kbd>O</kbd> marcar entrada y salida</span><span><kbd>←</kbd><kbd>→</kbd> 1 s</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshacer</span><span><kbd>?</kbd> todos los atajos</span></div>
+ </div>
+</div></section>
+
+<!-- 8 · REVISION -->
+<section class="screen" id="s8" aria-labelledby="t8"><div class="pad">
+ <div class="head"><div><h1 id="t8" tabindex="-1">Revisión antes de exportar</h1><p><span class="proj-name">reseña-producto-01</span> · duración final <span class="mono final-dur">1:06,6</span></p></div><div data-flow="3"></div><span class="sp"></span>
+  <button class="btn" data-go="5">Volver a editar</button><button class="btn pri" id="approve" data-go="9">Aprobar y exportar</button></div>
+ <div class="verdict warn" data-nst="block" role="status"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">Listo para exportar, con 1 advertencia</div><div class="muted" style="font-size:var(--fs-sm)">5 reglas cumplen y 1 pide tu atención. Puedes aprobar con una advertencia.</div></div></div>
+ <div class="verdict bad" data-st="block" role="alert"><span class="lt bad" aria-hidden="true">✕</span><div><div class="t">No se puede exportar todavía: 1 error</div><div class="muted" style="font-size:var(--fs-sm)">Corrige el punto marcado con ✕ y vuelve a revisar. Un error bloquea la exportación.</div></div></div>
+ <div class="rev">
+  <div class="card"><div class="ph" style="position:static"><h2 class="sh">Hoja de contactos · una imagen cada 3 s</h2></div><div class="sheet" id="sheet"></div></div>
+  <div style="display:flex;flex-direction:column;gap:var(--s4)">
+  <div class="card">
+   <div class="ph" style="position:static"><h2 class="sh">Reglas del estilo</h2><span class="sp"></span><span class="chip warn" data-nst="block">1 por resolver</span><span class="chip bad" data-st="block">1 error</span></div>
+   <div role="list">
+   <div class="rule" role="listitem"><span class="lt ok" aria-hidden="true">✓</span><div>Sin silencios largos<div class="faint" style="font-size:var(--fs-xs)">Mayor pausa: 0,21 s (límite 0,25 s)</div></div><span class="res ok">Cumple</span><span></span></div>
+   <div class="rule" role="listitem"><span class="lt ok" aria-hidden="true">✓</span><div>Volumen<div class="faint" style="font-size:var(--fs-xs)">-14,1 LUFS (objetivo -14)</div></div><span class="res ok">Cumple</span><span></span></div>
+   <div class="rule" role="listitem"><span class="lt ok" aria-hidden="true">✓</span><div>Subtítulos dentro de zona segura</div><span class="res ok">Cumple</span><span></span></div>
+   <div class="rule" role="listitem" data-nst="block"><span class="lt warn" aria-hidden="true">!</span><div>Subtítulo tapa el producto<div class="faint" style="font-size:var(--fs-xs)">En 0:39, cuadro con borde amarillo</div></div><span class="res warn">Atención</span><button class="btn sm" data-go="5" aria-label="Ir al punto 0:39 en el editor">Ir al punto</button></div>
+   <div class="rule" role="listitem" data-st="block"><span class="lt bad" aria-hidden="true">✕</span><div>Subtítulo fuera de la zona segura<div class="faint" style="font-size:var(--fs-xs)">En 0:39 el texto se corta por abajo</div></div><span class="res bad">Error</span><button class="btn sm" data-go="5" aria-label="Ir al punto 0:39 en el editor">Ir al punto</button></div>
+   <div class="rule" role="listitem"><span class="lt ok" aria-hidden="true">✓</span><div>Sin tapar la cara</div><span class="res ok">Cumple</span><span></span></div>
+   <div class="rule" role="listitem"><span class="lt ok" aria-hidden="true">✓</span><div>Duración dentro del formato<div class="faint" style="font-size:var(--fs-xs)">1:06 (formato: hasta 1:30)</div></div><span class="res ok">Cumple</span><span></span></div>
+   </div>
+   <div class="note" style="padding:0 14px 14px">Amarillo no bloquea. Rojo bloquea la exportación hasta que lo corrijas.</div>
+  </div>
+  <div class="card"><div class="ph" style="position:static"><h2 class="sh">Lo que hizo el programa</h2></div>
+   <ul class="decisions"><li><b>7 cortes</b> propuestos y aplicados (silencios, muletillas, una toma repetida)</li><li><b>1 gancho</b> elegido entre 3 propuestos</li><li><b>Subtítulos</b> palabra por palabra, con resaltados del estilo</li><li><b>Volumen</b> ajustado al objetivo del estilo</li><li class="faint">Cada decisión tiene su motivo en el editor y se puede deshacer. Datos de ejemplo.</li></ul></div>
+  </div>
+ </div>
+</div></section>
+
+<!-- 9 · EXPORTAR -->
+<section class="screen" id="s9" aria-labelledby="t9"><div class="pad narrow">
+ <div class="head"><div><h1 id="t9" tabindex="-1">Exportar</h1><p><span class="proj-name">reseña-producto-01</span> · revisado</p></div><div data-flow="4"></div></div>
+ <div class="notice bad" data-st="disk" role="alert"><span class="lt bad" aria-hidden="true">✕</span><div><div class="t">No hay espacio suficiente para exportar</div><div class="d">En D:\ quedan 0,4 GB (valor de ejemplo). Libera espacio o elige otra carpeta. Tu trabajo está guardado.</div></div><div class="acts"><button class="btn sm" data-mock="Maqueta: aquí se elige otra carpeta de destino.">Elegir otra carpeta</button></div></div>
+ <div class="notice warn" data-st="gpu" role="status"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">La tarjeta de video no está disponible ahora</div><div class="d">Se exportará con el procesador. El video queda igual; tarda más.</div></div><span></span></div>
+ <div class="exp">
+  <div class="card form">
+   <div><div class="lbl">Destino</div><div class="pathbox" id="expPath"></div></div>
+   <div><div class="lbl" id="perfL">Perfil</div><div class="seg" role="radiogroup" aria-labelledby="perfL"><button role="radio" aria-checked="false">Borrador</button><button role="radio" aria-checked="true">Final</button></div></div>
+   <div><label for="res">Resolución</label><select id="res" style="width:100%"><option>1080×1920 (origen)</option><option>720×1280</option></select></div>
+   <div><div class="lbl" id="fpsL">Cuadros por segundo</div><div class="seg" role="radiogroup" aria-labelledby="fpsL"><button role="radio" aria-checked="false">24</button><button role="radio" aria-checked="true">30</button></div></div>
+   <label class="chk"><input type="checkbox" id="useGpu" checked><span>Usar la tarjeta de video<br><span class="muted" style="font-size:var(--fs-xs)">Más rápido; si falla, se usa el procesador. Modo actual: <span id="perfMode">Automático</span> (se cambia en Ajustes).</span></span></label>
+   <label class="chk"><input type="checkbox" checked><span>Crear paquete de edición<br><span class="muted" style="font-size:var(--fs-xs)">Lista de cortes, subtítulos .srt y textos, para terminar en otro editor u otra máquina.</span></span></label>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:var(--s4)">
+   <div class="card pad2"><h2 class="sh">Se creará</h2>
+    <dl class="kv"><dt>Video</dt><dd class="mono" id="expFile">resena-producto-01.mp4</dd><dt>Duración</dt><dd class="mono final-dur">1:06,6</dd><dt>Tamaño aprox.</dt><dd class="pend">⚠ por medir en Fase 0</dd><dt>Paquete</dt><dd class="mono">cortes.json · subtitulos.srt · textos.json</dd></dl></div>
+   <button class="btn pri lg" id="expGo">Exportar ahora</button>
+   <div class="card pad2" id="expRun" hidden><div class="row2"><b>Exportando…</b><span class="mono" id="expPct">0 %</span></div><div class="progress" role="progressbar" aria-label="Progreso de la exportación" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="expBar" style="margin-top:var(--s2)"><i></i></div><div class="note">Simulación: la maqueta no crea archivos.</div></div>
+   <div class="card pad2" id="expDone" style="border-color:var(--ok)" hidden role="status"><div style="display:flex;gap:var(--s2);align-items:center"><span class="lt ok" aria-hidden="true">✓</span><b style="color:var(--ok)">Exportado (simulación)</b></div><div class="muted" style="margin-top:var(--s1)">Se guardaría en final\. Esta maqueta no crea archivos.</div>
+    <div style="display:flex;gap:var(--s2);margin-top:var(--s3);flex-wrap:wrap"><button class="btn sm" data-mock="Maqueta: aquí se abre la carpeta final\ en el Explorador.">Abrir carpeta</button><button class="btn sm" data-go="3">Crear otro video</button><button class="btn sm ghost" data-go="2">Volver a la Biblioteca</button></div></div>
+  </div>
+ </div>
+</div></section>
+
+<!-- 10 · ESTILOS -->
+<section class="screen" id="s10" aria-labelledby="t10"><div class="pad">
+ <div class="head"><div><h1 id="t10" tabindex="-1">Estilos</h1><p id="styHead"></p></div></div>
+ <div class="sty" id="styList"></div>
+ <div class="lock">Copiar un estilo de otro espacio no es posible desde aquí: exige una acción explícita con aviso.</div>
+</div></section>
+
+<!-- 11 · AJUSTES -->
+<section class="screen" id="s11" aria-labelledby="t11"><div class="pad">
+ <div class="head"><div><h1 id="t11" tabindex="-1">Ajustes y modelos</h1><p>Todo se guarda en esta PC.</p></div></div>
+ <div class="card" style="margin-bottom:var(--s4)"><div class="ph" style="position:static"><h2 class="sh">Modelos instalados</h2></div>
+  <div class="notice warn" data-st="model" role="alert" style="margin:var(--s4)"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">Falta el modelo «preciso»</div><div class="d">Sin internet no se puede bajar. Cópialo desde otro disco o PC a <span class="mono">D:\BMEdit\modelos\</span> y pulsa «Buscar de nuevo».</div></div><div class="acts"><button class="btn sm" data-mock="Maqueta: aquí se vuelve a buscar en la carpeta de modelos.">Buscar de nuevo</button></div></div>
+  <table><thead><tr><th>Modelo</th><th>Para qué sirve</th><th class="n">Tamaño</th><th>Estado</th><th><span class="sr">Acción</span></th></tr></thead><tbody>
+   <tr><td><b>Transcripción · rápido</b></td><td class="muted">Borradores y pruebas</td><td class="n pend">⚠ por confirmar</td><td><span class="chip ok">✓ Instalado</span></td><td><button class="btn sm" data-mock="Maqueta: aquí se elige este modelo.">Usar</button></td></tr>
+   <tr data-nst="model"><td><b>Transcripción · preciso</b></td><td class="muted">Versión final, mejor con acento local</td><td class="n pend">⚠ por confirmar</td><td><span class="chip acc">En uso</span></td><td><button class="btn sm" disabled>En uso</button></td></tr>
+   <tr data-st="model"><td><b>Transcripción · preciso</b></td><td class="muted">Versión final, mejor con acento local</td><td class="n pend">⚠ por confirmar</td><td><span class="chip bad">✕ Falta</span></td><td><button class="btn sm" data-mock="Maqueta: aquí se busca el modelo en la carpeta.">Buscar</button></td></tr>
+   <tr><td><b>Sugerencias (cerebro local)</b></td><td class="muted">Ganchos y mejores clips · fase posterior</td><td class="n faint">—</td><td><span class="chip">No instalado</span></td><td><button class="btn sm" disabled>Próximamente</button></td></tr>
+  </tbody></table></div>
+ <div class="card perf">
+  <div class="row2" style="flex-wrap:wrap"><h2 class="sh" style="font-size:var(--fs-md)">Rendimiento · reparto entre procesador (CPU) y tarjeta de video (GPU)</h2><span class="chip ok">Detectado: Ryzen 7 5800X · Radeon RX 6800 XT</span></div>
+  <div class="notice warn" data-st="gpu" role="status" style="margin:var(--s3) 0 0"><span class="lt warn" aria-hidden="true">!</span><div><div class="t">La última exportación pasó al procesador</div><div class="d">La tarjeta de video falló en «Exportar» y el programa lo repitió con la CPU. Si se repite, prueba «Solo CPU» o revisa el controlador de la tarjeta.</div></div><span></span></div>
+  <div class="seg" role="radiogroup" aria-label="Modo de rendimiento">
+   <button role="radio" aria-checked="true" data-perf="auto"><b>Automático</b><span>Recomendado. Usa la GPU donde rinde más y reparte el resto.</span></button>
+   <button role="radio" aria-checked="false" data-perf="split"><b>Repartir CPU + GPU</b><span>Trabajan a la vez: la GPU transcribe mientras la CPU prepara y exporta.</span></button>
+   <button role="radio" aria-checked="false" data-perf="gpu"><b>Priorizar GPU</b><span>Todo lo posible a la tarjeta. Deja la PC libre para trabajar en otra cosa.</span></button>
+   <button role="radio" aria-checked="false" data-perf="cpu"><b>Solo CPU</b><span>Sin tarjeta. Para PCs sin GPU compatible o si algo falla.</span></button>
+  </div>
+  <table class="perf-t"><caption class="sr">Qué dispositivo hace cada tarea según el modo elegido</caption><thead><tr><th>Tarea</th><th>Lo hace</th><th>Medido en esta PC</th></tr></thead><tbody id="perfRows"></tbody></table>
+  <div class="row2" style="margin-top:var(--s3);justify-content:flex-start;gap:14px;flex-wrap:wrap"><label for="par" style="margin:0;font-size:var(--fs-md);color:var(--ink)">Videos procesándose a la vez</label><select id="par"><option>1</option><option selected>2</option><option>3</option></select><span class="muted">Con 2 o más, mientras uno se transcribe otro se exporta.</span></div>
+ </div>
+ <div class="two">
+  <div class="card pad2"><h2 class="sh">Velocidad medida en esta PC</h2>
+   <dl class="kv"><dt>Transcribir 1 min (CPU)</dt><dd class="mono">≈ 45–50 s</dd><dt>Transcribir 1 min (GPU)</dt><dd class="pend">⚠ NO DISPONIBLE · falta medir</dd><dt>Exportar 1 min</dt><dd class="mono">≈ 20 s</dd></dl>
+   <p class="faint" style="font-size:var(--fs-xs);margin-bottom:var(--s3)">Fase 0, con voz sintética. Falta confirmar con clips reales.</p>
+   <button class="btn sm" data-mock="Maqueta: aquí se mide la velocidad real de esta PC.">Medir ahora</button></div>
+  <div class="card pad2"><h2 class="sh">Carpetas y preferencias</h2>
+   <div style="margin-top:10px"><div class="lbl">Carpeta de modelos</div><div class="pathbox">D:\BMEdit\modelos\</div></div>
+   <div style="margin-top:12px"><div class="lbl">Espacios de trabajo</div><div class="pathbox">Barketing Media · D:\Agencia<br>Oficina FCB · D:\OficinaFCB</div></div>
+   <div style="margin-top:12px"><label for="idi">Idioma</label><select id="idi"><option>Español</option></select></div>
+  </div>
+ </div>
+</div></section>
+
+</main>
+</div>
+
+<dialog id="keys" aria-labelledby="keysT">
+ <h2 id="keysT">Atajos de teclado</h2>
+ <table class="keys" aria-label="Lista de atajos"><tbody>
+  <tr class="grp2"><td colspan="2">Reproducción</td></tr>
+  <tr><td><kbd>Espacio</kbd></td><td>Reproducir o pausar</td></tr>
+  <tr><td><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></td><td>Atrás · pausa · adelante (repite J o L para ir más rápido)</td></tr>
+  <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Mover 1 s en la línea de tiempo (con <kbd>Mayús</kbd>, 5 s)</td></tr>
+  <tr><td><kbd>Inicio</kbd> <kbd>Fin</kbd></td><td>Ir al principio o al final</td></tr>
+  <tr class="grp2"><td colspan="2">Edición</td></tr>
+  <tr><td><kbd>I</kbd> <kbd>O</kbd></td><td>Marcar entrada y salida</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Deshacer</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>Z</kbd></td><td>Rehacer</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Guardar ahora (también se guarda solo)</td></tr>
+  <tr><td><kbd>Enter</kbd></td><td>En una palabra: cortar o recuperar</td></tr>
+  <tr><td><kbd>A</kbd> <kbd>R</kbd></td><td>En un corte de la lista: aplicar o rechazar</td></tr>
+  <tr class="grp2"><td colspan="2">General</td></tr>
+  <tr><td><kbd>?</kbd></td><td>Abrir esta ayuda</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Cerrar ventanas</td></tr>
+ </tbody></table>
+ <p class="note">En Mac, <kbd>Ctrl</kbd> es <kbd>⌘</kbd>.</p>
+ <div class="acts"><button class="btn pri" id="keysClose" autofocus>Cerrar</button></div>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confT">
+ <h2 id="confT">¿Cancelar el procesamiento?</h2>
+ <p class="muted">Se detiene el trabajo de <span class="proj-name">reseña-producto-01</span>. Tus clips originales no se tocan y el video queda en la Biblioteca como «Sin editar».</p>
+ <div class="acts"><button class="btn" id="confNo">Seguir procesando</button><button class="btn danger" id="confYes">Sí, cancelar</button></div>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="sr" id="live" aria-live="polite" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

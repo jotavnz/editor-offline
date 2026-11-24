@@ -1,0 +1,7 @@
+{
+  "_comment": "Pinned build of the dedicated ffmpeg/ffprobe copy kept at %LOCALAPPDATA%/bmedit/bin (security review S-12). The engine refuses a binary whose SHA-256 differs.",
+  "ffmpeg": {"version": "9.0.2-full_build (gyan.dev)", "sha256": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
+             "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffmpeg.exe (2026-11-23)"},
+  "ffprobe": {"version": "9.0.2-full_build (gyan.dev)", "sha256": "02264dfa4f56baaa31e443ece8aa16d397f6b008200e7fd184d22b9009e75fd3",
+              "copied_from": "WinGet Gyan.FFmpeg 9.0.2 full_build bin/ffprobe.exe (2026-11-23)"}
+}

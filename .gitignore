@@ -1,0 +1,45 @@
+# Security .gitignore: media, models, outputs, secrets, caches. Never add a remote without Job's order.
+# Media (client footage must never enter git)
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.m4v
+*.wav
+*.flac
+*.aac
+*.m4a
+!styles/**/*.mp3
+# Models
+*.bin
+*.onnx
+*.gguf
+*.ggml
+*.pt
+*.safetensors
+models/
+# Outputs and work folders
+out/
+work/
+final/
+raw/
+spike/media/
+spike/out/
+spike/tools/
+# Tool caches and local profile data
+.taste-skill/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+settings.json
+workspaces.json
+# Test scratch
+tests/_tmp/
