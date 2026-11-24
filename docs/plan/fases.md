@@ -1,6 +1,6 @@
 # Plan por fases: Editor de Video Offline
 
-Versión 0.3 · 2026-11-24 · **Reusar antes que construir** (ADR-015): las herramientas existentes entran temprano, por spikes cortos de evaluación. Lo automático sigue primero. Cada fase se planifica con `app-plan-phase`, la construye `app-developer` (pruebas primero) y se prueba solo en local. Job aprobó las instalaciones de este proyecto (2026-11-24); cada una igual pasa la aduana de `security-guardian` (S-06, S-09) y queda fijada con hash. Commits y repo remoto: solo con orden de Job.
+Versión 0.4 · 2026-11-24 (R4 resuelto, Fase 2 concreta) · **Reusar antes que construir** (ADR-015): las herramientas existentes entran temprano, por spikes cortos de evaluación. Lo automático sigue primero. Cada fase se planifica con `app-plan-phase`, la construye `app-developer` (pruebas primero) y se prueba solo en local. Job aprobó las instalaciones de este proyecto (2026-11-24); cada una igual pasa la aduana de `security-guardian` (S-06, S-09) y queda fijada con hash. Commits y repo remoto: solo con orden de Job.
 
 ## Resumen
 
@@ -9,7 +9,7 @@ Versión 0.3 · 2026-11-24 · **Reusar antes que construir** (ADR-015): las herr
 | 0 | Medición | Sí | — | `spike/RESULTADOS-fase0.md` (0.A hecha en parte) |
 | 1 | **Primera pasada automática (sin pantallas)** — en curso en `motor/` | Sí | faster-whisper + **Silero VAD ya incluido**, lógica de repeticiones de ai-video-editor, DeepFilterNet, pysubs2, filtros de ffmpeg, sonidos Kenney/CC0 + Film-Luts | `Editar automatico.bat` → borrador corregido + informe → confirmar → `final/` |
 | 1b | Spikes de reuso R1, R2, R3, R7 (en paralelo a la Fase 1) | Sí | modelos turbo/turbo-latam, DeepFilterNet, CrisperWhisper (permiso pendiente), biblioteca compartida | Decisiones medidas que la Fase 1 incorpora |
-| 2 | App: flujo automático | Sí | **Spike R4 al inicio**: base CutScript o dawn-cut vs librerías (react-timeline-editor, dnd-kit, wavesurfer.js) | El flujo principal con pantallas, en ambos espacios |
+| 2 | App: flujo automático | Sí | **Spike R4 hecho (ADR-016): app nueva sobre el boceto**, sin fork de CutScript/dawn-cut; piezas MIT sueltas, wavesurfer.js y react-virtuoso | El flujo principal con pantallas, en ambos espacios |
 | 3 | Editor para corregir (Asistido) | Sí | Componentes de edición por texto de la base elegida; OpenTimelineIO para exportar | Transcripción editable, paneles, exportar a otros editores |
 | 4 | Más estilos y formatos con gráficos | No | Spike R6: MediaPipe + PyAutoFlip + PySceneDetect (reencuadre) | Gabriel B-I; clip de video largo; tarjetas |
 | 5 | Estilo desde ejemplo | No | Spike R5: PySceneDetect, librosa, RapidOCR, scikit-learn, beat_this | Borrador de estilo desde una referencia |
@@ -32,7 +32,7 @@ Formato de cada spike: copiar o descargar a una carpeta de cuarentena (`%TEMP%/b
 | **R2 Limpieza de voz** | DeepFilterNet vs `afftdn` en 3 clips con ruido real (escucha a ciegas de Job + tiempo por minuto) | `deep-filter-0.5.6-x86_64-pc-windows-msvc.exe` de github.com/Rikorose/DeepFilterNet/releases (v0.5.6). Comparar el SHA-256 con el digest que publique la página de la release, si lo publica | Ya (1b) |
 | **R3 Muletillas y tomas** | % de muletillas y tomas repetidas detectadas en los 3 clips: (a) reglas actuales + lógica copiada de ai-video-editor; (b) CrisperWhisper si Job recibe el permiso (P1) o, mientras tanto, solo para medir sin usar el resultado en entregas | `git clone` de github.com/timkulbaev/ai-video-editor (commit fijado) a cuarentena, solo para copiar código. CrisperWhisper: código de github.com/nyrahealth/CrisperWhisper (release v2.1.0) + pesos `nyralabs/CrisperWhisper` (Hugging Face) | Ya (1b); uso en entregas solo con permiso |
 | **R7 Biblioteca compartida** | Armar `<app>/recursos/` con `assets.json` (hash, origen, autor, licencia, estado) y escuchar/ver cada archivo | Kenney: packs de audio CC0 desde kenney.nl (Interface Sounds, Impact Sounds, UI Audio, Digital Audio). Freesound: fichas CC0 elegidas una por una (Job descarga con su cuenta; p. ej. obturador id 170229). OpenGameArt: fichas con CC0 único. LUTs: github.com/YahiaAngelo/Film-Luts (commit fijado, MIT) y LUTs CC0 de editor-hub.com (confirmar licencia en la página) | Ya (1b) |
-| **R4 Base de la interfaz** | Elegir entre (a) fork de CutScript, (b) fork de dawn-cut, (c) app nueva con react-timeline-editor + dnd-kit + wavesurfer.js. Criterios: llamadas de red y servicios en la nube, número de dependencias, calidad del código, facilidad de endurecer según S-08, encaje con el motor por stdio, cobertura de las pantallas del boceto | `git clone` a cuarentena: github.com/DataAnts-AI/CutScript y github.com/kwakseongjae/dawn-cut (commits fijados). Leer sin instalar; luego, en la cuarentena, `npm ci --ignore-scripts` con su lockfile para arrancarlos con la guardia de red activa. npm: `react-timeline-editor`, `@dnd-kit/core`, `wavesurfer.js` (versiones exactas, `save-exact`) | Inicio de la Fase 2 |
+| **R4 Base de la interfaz** | **HECHO 2026-11-24** (`investigacion/R4-evaluacion-ui.md`, ADR-016: gana (c), app nueva sobre el boceto). Elegir entre (a) fork de CutScript, (b) fork de dawn-cut, (c) app nueva con react-timeline-editor + dnd-kit + wavesurfer.js. Criterios: llamadas de red y servicios en la nube, número de dependencias, calidad del código, facilidad de endurecer según S-08, encaje con el motor por stdio, cobertura de las pantallas del boceto | `git clone` a cuarentena: github.com/DataAnts-AI/CutScript y github.com/kwakseongjae/dawn-cut (commits fijados). Leer sin instalar; luego, en la cuarentena, `npm ci --ignore-scripts` con su lockfile para arrancarlos con la guardia de red activa. npm: `react-timeline-editor`, `@dnd-kit/core`, `wavesurfer.js` (versiones exactas, `save-exact`) | Hecho |
 | **R5 Análisis de referencia** | Medir las 11 referencias de Gabriel y comparar con `formatos.md` (ritmo, alturas, BPM) | PyPI con hash: `scenedetect` (PySceneDetect 0.7.x) + `opencv-python-headless`, `librosa`, `rapidocr-onnxruntime` (comprobar que trae los modelos y no descarga), `scikit-learn`. Opcional: `beat_this` con checkpoint colocado a mano | Antes de la Fase 5 |
 | **R6 Reencuadre** | Seguir la cara en 3 clips horizontales y producir 9:16 sin saltos | PyPI con hash: `mediapipe`; modelo `blaze_face_short_range.tflite` del almacenamiento oficial de modelos de MediaPipe (Google), hash fijado. Código de PyAutoFlip (github.com/AhmedHisham1/pyautoflip, commit fijado) solo para copiar | Antes de la Fase 4 |
 | **R8 Transcripción en GPU** (opcional) | ¿Libera la CPU sin perder calidad? (a) Const-me/Whisper (release 1.12.0, DirectCompute, sin compilar) como prueba rápida; (b) whisper.cpp con Vulkan compilado | (a) release de github.com/Const-me/Whisper + modelo GGML `medium` de Hugging Face `ggerganov/whisper.cpp`. (b) código de github.com/ggml-org/whisper.cpp (tag fijado) + CMake + Visual Studio Build Tools + Vulkan SDK (LunarG) | Cuando Job lo pida |
@@ -93,13 +93,67 @@ Pruebas (pytest; clips sintéticos generados por ffmpeg dentro de la prueba): si
 
 ## Fase 2: App con el flujo automático
 
-**Antes:** boceto aprobado por Job (colores turquesa/ámbar ya aprobados); revisión de seguridad del plan por `security-guardian` (hecha 2026-11-23); instalaciones aprobadas por Job (versiones exactas, `npm ci --ignore-scripts`, S-06).
-**Primer paso: spike R4 (2-3 días).** Elegir la base: fork de CutScript, fork de dawn-cut o app nueva con react-timeline-editor + dnd-kit + wavesurfer.js. Si gana un fork, se quita su backend (WhisperX/Python propio) y se conecta a nuestro motor por stdio; se eliminan llamadas a la nube y auto-update; se aplica el endurecimiento de S-08 antes de agregar pantallas. Si ninguno pasa la revisión, se copian solo sus componentes de edición por texto (MIT, con aviso) a una app nueva.
+**Decisión de base (spike R4 hecho 2026-11-24, `decisions/ADR-016-base-de-la-app.md`, `investigacion/R4-evaluacion-ui.md`):** app nueva sobre el boceto aprobado; **sin fork** de CutScript ni dawn-cut (se copian piezas pequeñas MIT con aviso en `NOTICE-terceros.md`). Electron 45 + React 18 + TypeScript + Vite; el motor `bmedit` es la única fuente de verdad.
+**Antes:** boceto aprobado por Job (turquesa/ámbar); revisión de seguridad del plan (hecha 2026-11-23); instalaciones de npm con OK de Job (versiones exactas, `npm ci --ignore-scripts`, S-06).
 **Requisitos:** REQ-001, 002, 010, 012, 060, 080 (vista previa del borrador), 083, 122, 130-137 (pantalla); RNF-01, 02, 05; pantallas 1, 2, 3, 4, 5, 10 y 13 de `vision.md`. Paquetes `limpieza-yt-edit` y `reel-guionizado`.
 
-Tareas: Electron endurecido (ADR-008) + cliente JSON-RPC (ADR-007); pantallas Elegir espacio, Inicio/Soltar material, Biblioteca, Procesando, Revisión (con cortina antes/después y 3 ganchos), Exportar, Ajustes con la sección **Rendimiento** igual al boceto (4 modos, tabla de dispositivo por tarea que cambia con el modo, columna "Medido en esta PC", videos a la vez 1-3, hardware detectado); lanzador `Abrir Editor.bat`.
+### Versiones a fijar (verificadas en npm el 2026-11-24; la tarea 2.0 las reconfirma)
+Node 24.14.0 (dev) · **electron 45.3.4** (Node 24.22.3, Chromium 156; parche más nuevo de 45.x con ≥ 7 días) · **react / react-dom 18.3.1** · **typescript 5.9.3** · **vite 7.3.8** · **@vitejs/plugin-react 5.2.0** · **electron-vite 6.0.0** (plan B 5.0.0 o Vite directo) · **zustand 5.1.0** · **react-virtuoso 4.18.21** · **wavesurfer.js 8.0.5** · **zod 4.6.7** · **vitest 3.2.7** · **@playwright/test 1.65.0**. `electron-builder 26.18.1` solo en Fase 8. Todo con `save-exact`, lockfile y `npm ci --ignore-scripts` (el binario de Electron se baja a mano, ver ADR-016).
 
-Pruebas: Playwright para Electron con `data-testid`: soltar clip → procesar → revisar → cambiar gancho → apagar un arreglo → exportar; cambiar de modo y comprobar la tabla y el dispositivo usado en el registro; forzar un fallo del codificador GPU y comprobar la vuelta a CPU; prueba sin red; P4 entre espacios.
+### Tareas
+Carpeta: `app/` dentro de este repo (`app/src/main`, `app/src/preload`, `app/src/renderer`, `app/tests`).
+
+| # | Tarea | Aceptación |
+|---|---|---|
+| **2.0** | **Armazón endurecido, sin pantallas.** `npm init` con versiones exactas; ventana con `contextIsolation`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `webviewTag: false`; esquema propio `bmedit-app://` para cargar la UI (no `file://`) y `bmedit-media://<id>` con `protocol.handle` y soporte de rangos (id → archivo dentro de la raíz activa, 403 al resto); CSP de S-08 sin `unsafe-inline`; banderas de S-05 (`--no-proxy-server`, `--host-resolver-rules="MAP * ~NOTFOUND"`, `--disable-background-networking`, etc.), WebRTC y permisos denegados, corrector ortográfico local, `crashReporter` sin iniciar, DevTools solo en desarrollo; `will-navigate`/`will-redirect`/`setWindowOpenHandler`/`will-attach-webview` denegados; fusibles de Electron; `NOTICE-terceros.md` | Prueba Playwright lee las `webPreferences` de la ventana creada y los fusibles; página de prueba intenta `fetch`, XHR, WebSocket, `<img>`, `sendBeacon`, `window.open`, fuente remota: servidor canario local en 0 y cada intento en el registro; `security-guardian` firma |
+| **2.1** | **Contrato IPC y cliente del motor.** Cliente JSON Lines en el main (ver abajo); esquemas zod; preload con funciones concretas (nunca `ipcRenderer` suelto); `event.senderFrame.url` verificado en cada `handle`. Del lado del motor se necesita `bmedit serve` (no existe aún: `motor/bmedit/cli.py` solo tiene `auto`, `export`, `styles`, `system`); pedirlo a `app-developer` como tarea del motor, reusando las mismas funciones de la CLI | Prueba con un motor simulado (eco) y otra con `bmedit serve` real: `system.info` responde; mensaje mal formado, id desconocido y línea > 1 MB se rechazan; si el hijo muere se reinicia o se avisa |
+| **2.2** | **Shell y navegación**: tokens CSS del boceto (turquesa/ámbar por espacio, escala de texto, 3 radios, foco), barra superior, estado "Sin internet", skip link, foco al h1 por pantalla, `document.title`; pantallas 1 Espacio y 2 Biblioteca con estados vacío/error del boceto | Playwright: elegir espacio → biblioteca; la biblioteca de un espacio nunca lista proyectos del otro (P4) |
+| **2.3** | **Nuevo video + Procesando**: arrastrar clips (ruta con `webUtils.getPathForFile` solo en el preload → `project.import`), nombre validado, estilo, formato, botón primario "Editar automáticamente"; Procesando con `progressbar`, pausar, cancelar con confirmación, error y GPU → CPU dentro del bloque | Pasada automática real con un clip de prueba; evento `progress` visible; cancelar deja el proyecto consistente |
+| **2.4** | **Revisión**: reproductor `<video>` con el proxy por `bmedit-media://`, línea de tiempo virtual que salta los cortes (ADR-005, `requestVideoFrameCallback`; referencia de cálculo: `sync.ts`/`timeline.ts` de dawn-cut), cortina antes/después, 3 ganchos, semáforo con veredicto y lista de decisiones, aprobar → exportar. Prueba de humo de rendimiento: transcripción de ~1 500 palabras (video de 10 min) sin saltos de reproducción ni bloqueo de la UI | Medido y anotado en `spike/RESULTADOS-fase2.md` (sin cifras inventadas); plan B de la línea de tiempo (react-timeline-editor) si falla |
+| **2.5** | **Exportar y Estilos (solo lectura)**: perfil, fps, progreso, resultado con próximos pasos, disco lleno; lista de estilos del espacio | Exportar a `final/` con el motor real |
+| **2.6** | **Ajustes → Rendimiento** igual al boceto: 4 modos, tabla por tarea desde `perf.table` (no escrita en la UI), columna "Medido en esta PC", videos a la vez 1-3, hardware detectado, fila "Falta modelo" | Cambiar de modo cambia la tabla y el dispositivo en el registro; forzar fallo del codificador GPU vuelve a CPU |
+| **2.7** | **Lanzador `Abrir Editor.bat`** de una sola línea (S-04), Python embebido oficial para darle regla de firewall propia (pendiente en `motor/ENTORNO.md`) y pruebas E2E completas | Job hace el flujo completo en ambos espacios sin internet |
+
+Reglas de la fase: ninguna pantalla se escribe antes de aprobar la 2.0; transcripciones, ganchos y nombres de archivo se muestran con nodos de React (nunca `dangerouslySetInnerHTML`; prueba con `<img src=x onerror=...>`); `data-testid` en todos los controles (`app-harmonize`).
+
+### Contrato IPC UI ↔ motor (borrador v0, se cierra en la tarea 2.1)
+
+Transporte: el main lanza `python -I -m bmedit serve` (venv de `%LOCALAPPDATA%/bmedit/venv`, lista de argumentos, `shell: false`, entorno mínimo: no se hereda `process.env` completo) y habla por stdin/stdout: **una línea JSON por mensaje**, UTF-8, tope 1 MB por línea; logs del motor por stderr a archivo, nunca por stdout. Sin puertos.
+
+```
+UI --window.bmedit.<fn>(args)--> preload --ipcRenderer.invoke("bm:<method>")--> main
+main --valida esquema zod--> {"id":17,"method":"project.open","params":{"project_id":"..."}}      (stdin del motor)
+motor --> {"id":17,"result":{...}}  |  {"id":17,"error":{"code":"E_NOT_FOUND","message":"...","detail":null}}
+motor --> {"event":"progress","job":"j3","step":"transcribe","pct":42,"device":"cpu"}
+motor --> {"event":"job.done","job":"j3","result":{...}}  |  {"event":"job.error","job":"j3","error":{...}}
+```
+
+Reglas: `id` entero creciente generado por el main (el renderer nunca lo ve); el main mantiene la tabla id → promesa y expira peticiones sin respuesta; los eventos llegan al renderer por un único canal `bm:event` con esquema; el renderer maneja **ids** (`workspace_id`, `project_id`, `source_id`, `word_id`, `cut_id`, `media_id`), nunca rutas, salvo la ruta de un archivo soltado, que va solo a `project.import`.
+
+| Método (de `design.md` §5.1) | Parámetros | Resultado |
+|---|---|---|
+| `system.info` | — | hardware, codificadores, filtros, modelos presentes/faltantes, versión del motor |
+| `settings.get` / `settings.set` | `{perf_mode?, parallel_videos?}` | ajustes actuales |
+| `perf.table` | `{mode}` | filas `{task, device, measured}` |
+| `workspace.list` / `workspace.open` | `{workspace_id}` | espacios; el abierto fija la raíz permitida |
+| `project.list` | `{filter?}` | `[{id, slug, status, format, style, duration}]` |
+| `project.create` | `{slug, format, style}` | `{project_id}` |
+| `project.import` | `{project_id, file_path}` (única ruta que cruza) | `{source_id}` (valida S-01/S-03; deja el archivo dentro de `raw/`) |
+| `project.open` / `project.save` | `{project_id}` | `project.json` validado (`bmedit.project/1`) |
+| `auto.start` | `{project_id}` | `{job}`; eventos `progress`, luego `job.done` con el borrador |
+| `edl.update` | `{project_id, base_rev, ops:[{op:"cut.set_status"/"cut.add"/"word.edit"/...}]}` | proyecto nuevo + `rev`; `E_CONFLICT` si `base_rev` no coincide |
+| `edl.undo` / `edl.redo` | `{project_id}` | proyecto nuevo + `rev` |
+| `hook.choose`, `quality.toggle` | `{project_id, ...}` | proyecto nuevo |
+| `style.list` / `style.get` / `style.validate` | `{style_id}` | metadatos / paquete / errores |
+| `render.preview_exact` / `render.draft` / `render.final` | `{project_id, range?}` | `{job}`; resultado con `media_id` para `bmedit-media://` |
+| `review.run` | `{project_id}` | informe (semáforo, decisiones, hoja de contactos como `media_id`) |
+| `package.export` | `{project_id, targets:["mp4","srt","json","otio"?]}` | `{job}` |
+| `job.cancel` | `{job}` | `{ok}` |
+| `media.peaks` / `media.thumbs` | `{source_id, range?}` | picos y miniaturas calculados por el motor y cacheados (clave: sha, mtime, tamaño) |
+
+Códigos de error del motor: `E_BAD_REQUEST`, `E_NOT_FOUND`, `E_CONFLICT`, `E_PATH_DENIED` (S-01/S-03), `E_MODEL_MISSING`, `E_DEVICE_FALLBACK` (informativo), `E_CANCELLED`, `E_INTERNAL`. El motor es el dueño del estado: la UI mantiene un espejo (Zustand) que se reemplaza con cada resultado; no calcula cortes por su cuenta. `media.peaks`, `media.thumbs`, `edl.*`, `perf.table` y `serve` son nuevos respecto a lo que hoy hay en `motor/` (por pedir a `app-developer`).
+
+Pruebas: Playwright para Electron con `data-testid`: soltar clip → procesar → revisar → cambiar gancho → apagar un arreglo → exportar; cambiar de modo y comprobar la tabla y el dispositivo usado en el registro; forzar un fallo del codificador GPU y comprobar la vuelta a CPU; prueba sin red (servidor canario); P4 entre espacios; XSS en transcripción.
 
 **Aceptación:** Job hace el flujo completo en la app, en ambos espacios, sin internet.
 
@@ -109,7 +163,7 @@ Pruebas: Playwright para Electron con `data-testid`: soltar clip → procesar �
 
 **Requisitos:** REQ-034, 043 (solo Asistido), 050-052, 061, 080, 081, 121, 122; pantallas 6, 7, 8, 9, 11.
 
-Tareas (reusando la base de R4, react-timeline-editor, dnd-kit y wavesurfer.js; atajos J/K/L/I/O/M): reproductor con línea de tiempo virtual; transcripción editable; exportar el paquete de edición también como OpenTimelineIO (Premiere/Resolve); paneles de cortes, subtítulos/resaltados, sonidos (con estado de licencia) y arreglos por clip; "vista exacta"; deshacer/rehacer; autoguardado atómico; modo Asistido; pantalla Estilos (ver, duplicar, editar valores con validación).
+Tareas (sobre la app de la Fase 2, ADR-016: selección de palabras adaptada de CutScript, wavesurfer.js; react-timeline-editor y dnd-kit solo si se piden arrastrar y redimensionar con zoom; atajos J/K/L/I/O/M): reproductor con línea de tiempo virtual; transcripción editable; exportar el paquete de edición también como OpenTimelineIO (Premiere/Resolve); paneles de cortes, subtítulos/resaltados, sonidos (con estado de licencia) y arreglos por clip; "vista exacta"; deshacer/rehacer; autoguardado atómico; modo Asistido; pantalla Estilos (ver, duplicar, editar valores con validación).
 
 Pruebas: borrar frase = corte; corregir "rasasi" sin cambiar tiempos; mover y quitar un SFX; apagar el denoise de un clip y verlo en el render; cierre a mitad de tarea y recuperación; 50 pasos de deshacer.
 
