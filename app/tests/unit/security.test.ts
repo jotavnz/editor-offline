@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   buildCommandLineSwitches,
@@ -7,7 +9,8 @@ import {
   isPathInside,
   isTrustedSender,
   isValidMediaId,
-  redactUrl
+  redactUrl,
+  resolveDevOrigin
 } from '../../src/main/security'
 
 const prod = { dev: false }
@@ -121,5 +124,57 @@ describe('log redaction', () => {
   it('keeps scheme and host only', () => {
     expect(redactUrl('https://example.com/secret/path?token=abc')).toBe('https://example.com')
     expect(redactUrl('nonsense')).toBe('invalid-url')
+  })
+})
+
+describe('ELECTRON_RENDERER_URL (review F-4)', () => {
+  it('is honoured only for the exact local Vite origin and never when packaged', () => {
+    expect(resolveDevOrigin('http://127.0.0.1:5173', false)).toBe('http://127.0.0.1:5173')
+    expect(resolveDevOrigin('http://127.0.0.1:5173/', false)).toBe('http://127.0.0.1:5173')
+    for (const bad of [
+      'http://127.0.0.1:5174',
+      'http://localhost:5173',
+      'http://10.0.0.5:5173',
+      'https://127.0.0.1:5173',
+      'http://127.0.0.1:5173@evil.example',
+      'http://evil.example:5173',
+      'http://127.0.0.1:5173/x',
+      'file:///C:/x/index.html',
+      '',
+      undefined
+    ]) {
+      expect(resolveDevOrigin(bad, false), String(bad)).toBeUndefined()
+    }
+    expect(resolveDevOrigin('http://127.0.0.1:5173', true)).toBeUndefined()
+  })
+})
+
+describe('production CSP is exactly this string (review F-9)', () => {
+  it('has no extra host, scheme or keyword', () => {
+    expect(buildCsp({ dev: false })).toBe(
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+    )
+  })
+})
+
+describe('main process source rules', () => {
+  const dir = path.resolve(__dirname, '../../src/main')
+  const src = readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(path.join(dir, f), 'utf8')] as const)
+  it('never starts the crash reporter, auto-updater or telemetry', () => {
+    for (const [f, text] of src) {
+      expect(text, f).not.toMatch(/crashReporter\.start|autoUpdater|setFeedURL/)
+    }
+  })
+  it('never exposes a generic IPC channel or file access to the renderer', () => {
+    const preload = readFileSync(path.resolve(__dirname, '../../src/preload/index.ts'), 'utf8')
+    expect(preload).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/)
+    expect(preload).not.toMatch(/invoke:\s|send:\s|on:\s/)
+    for (const [f, text] of src) expect(text, f).not.toMatch(/fs:readFile|fs:writeFile|bypassCSP|corsEnabled/)
+  })
+  it('spawns processes only in engine.ts, never through a shell', () => {
+    for (const [f, text] of src) {
+      if (f === 'engine.ts') expect(text).toContain('shell: false')
+      else expect(text, f).not.toMatch(/child_process|exec\(|execSync|spawnSync/)
+    }
   })
 })

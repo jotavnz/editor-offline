@@ -144,3 +144,11 @@ export function redactUrl(rawUrl: string): string {
     return 'invalid-url'
   }
 }
+
+export const DEV_ORIGIN = 'http://127.0.0.1:5173'
+
+/** ELECTRON_RENDERER_URL is honoured only for an unpackaged app and only if it is exactly the local Vite server (review F-4). */
+export function resolveDevOrigin(value: string | undefined, isPackaged: boolean): string | undefined {
+  if (isPackaged || !value) return undefined
+  return value === DEV_ORIGIN || value === `${DEV_ORIGIN}/` ? DEV_ORIGIN : undefined
+}

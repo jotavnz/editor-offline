@@ -83,18 +83,27 @@ test('webPreferences of the created window are locked down', async () => {
   expect(hasDevTools).toBe(false)
 })
 
-test('renderer has no Node, no ipcRenderer, only the typed ping API', async () => {
+test('renderer has no Node, no ipcRenderer, only the concrete typed API', async () => {
   const r = await page.evaluate(() => ({
     require: typeof (window as unknown as { require?: unknown }).require,
     process: typeof (window as unknown as { process?: unknown }).process,
-    keys: Object.keys(window.bmedit),
+    keys: Object.keys(window.bmedit).sort(),
     ipc: typeof (window as unknown as { ipcRenderer?: unknown }).ipcRenderer
   }))
-  expect(r).toEqual({ require: 'undefined', process: 'undefined', keys: ['ping'], ipc: 'undefined' })
+  expect(r).toEqual({
+    require: 'undefined',
+    process: 'undefined',
+    keys: ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'workspaceOpen', 'workspacesList'],
+    ipc: 'undefined'
+  })
 })
 
 test('CSP header is strict on our own scheme', async () => {
   const csp = await app.evaluate(({ net }) => net.fetch('bmedit-app://app/index.html').then((r) => r.headers.get('content-security-policy')))
+  // F-9: exact string, so an added host or scheme cannot slip past a substring check
+  expect(csp).toBe(
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+  )
   expect(csp).toContain("default-src 'none'")
   expect(csp).toContain("connect-src 'none'")
   expect(csp).not.toContain('unsafe-inline')
@@ -106,14 +115,20 @@ test('CSP header is strict on our own scheme', async () => {
 test('path traversal and foreign hosts on bmedit-app:// are refused', async () => {
   const codes = await app.evaluate(async ({ net }) => {
     const get = async (u: string) => (await net.fetch(u)).status
-    return [await get('bmedit-app://evil/index.html'), await get('bmedit-app://app/..%2f..%2fpackage.json'), await get('bmedit-app://app/nope.js')]
+    return [
+      await get('bmedit-app://evil/index.html'),
+      await get('bmedit-app://app/..%2f..%2fpackage.json'),
+      await get('bmedit-app://app/nope.js'),
+      await get('bmedit-app://app/%E0%A4%A') // malformed %-escape (F-8)
+    ]
   })
   expect(codes[0]).toBe(403)
   expect(codes[1]).toBe(403)
   expect(codes[2]).toBe(404)
+  expect(codes[3]).toBe(400)
 })
 
-test('bmedit-media:// serves nothing yet (403 for any id)', async () => {
+test('bmedit-media:// refuses ids that were never registered (403)', async () => {
   const codes = await app.evaluate(async ({ net }) => {
     const get = async (u: string) => (await net.fetch(u)).status
     return [await get('bmedit-media://abcdef123456'), await get('bmedit-media://..')]
@@ -250,4 +265,66 @@ test('hardened runtime copy has the security fuses flipped and ignores RunAsNode
   // RunAsNode off: ELECTRON_RUN_AS_NODE must not turn the binary into a Node interpreter.
   const probe = spawnSync(exe, ['-e', 'console.log("NODE_MODE")'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 15_000 })
   expect(probe.stdout ?? '').not.toContain('NODE_MODE')
+})
+
+test('every redirect is cancelled (will-redirect handler is live)', async () => {
+  const r = await app.evaluate(({ BrowserWindow }) => {
+    const c = BrowserWindow.getAllWindows()[0]!.webContents
+    let prevented = false
+    c.emit('will-redirect', { preventDefault: () => (prevented = true) }, 'https://example.com/')
+    return prevented
+  })
+  expect(r).toBe(true)
+  expect(securityEvents().map((e) => e.event)).toContain('redirect-blocked')
+})
+
+test('proxy is forced direct, spellcheck dictionaries and crash reporter are inert', async () => {
+  const r = await app.evaluate(async ({ session, crashReporter }) => ({
+    proxy: await session.defaultSession.resolveProxy('https://example.com/'),
+    uploaded: crashReporter.getUploadedReports().length,
+    last: crashReporter.getLastCrashReport()
+  }))
+  expect(r.proxy).toBe('DIRECT')
+  expect(r.uploaded).toBe(0)
+  expect(r.last).toBeNull()
+})
+
+test('WebRTC: non-proxied UDP is disabled and an ICE probe never reaches a UDP canary', async () => {
+  const policy = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getWebRTCIPHandlingPolicy())
+  expect(policy).toBe('disable_non_proxied_udp')
+  const dgram = await import('node:dgram')
+  const udp = dgram.createSocket('udp4')
+  let datagrams = 0
+  udp.on('message', () => datagrams++)
+  await new Promise<void>((r) => udp.bind(0, '127.0.0.1', r))
+  const port = udp.address().port
+  await page.evaluate(async (port) => {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}`, username: 'u', credential: 'c' }] })
+    pc.createDataChannel('probe')
+    await pc.setLocalDescription(await pc.createOffer())
+    await new Promise((r) => setTimeout(r, 2500))
+    pc.close()
+  }, port)
+  udp.close()
+  expect(datagrams).toBe(0)
+})
+
+test('a second instance does not start (single-instance lock)', async () => {
+  const electronPath = (await import('node:module')).createRequire(__filename)('electron') as string
+  const env = { ...process.env } as Record<string, string>
+  delete env['ELECTRON_RUN_AS_NODE']
+  delete env['ELECTRON_RENDERER_URL']
+  const child = (await import('node:child_process')).spawn(electronPath, ['.'], { cwd: appDir, env, stdio: 'ignore' })
+  const code = await new Promise<number | null>((res) => {
+    const t = setTimeout(() => {
+      child.kill()
+      res(-1)
+    }, 20_000)
+    child.on('exit', (c) => {
+      clearTimeout(t)
+      res(c)
+    })
+  })
+  expect(code).not.toBe(-1) // it quit by itself
+  expect(app.windows().length).toBe(1)
 })

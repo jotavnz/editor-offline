@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DebugPanel } from './DebugPanel'
 
 // Empty shell for task 2.0: no product screens yet (2.2+). Strings are Spanish, data-testid on controls.
 export function App() {
@@ -32,6 +33,7 @@ export function App() {
         <p className="mono faint" data-testid="ipc-status">
           Motor de la app: {ping}
         </p>
+        <DebugPanel />
       </main>
     </>
   )

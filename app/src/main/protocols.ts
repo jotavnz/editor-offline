@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { protocol } from 'electron'
-import { APP_SCHEME, MEDIA_SCHEME, buildCsp, isPathInside, isValidMediaId } from './security'
+import { serveMedia, type MediaRegistry } from './media'
+import { APP_SCHEME, MEDIA_SCHEME, buildCsp, isPathInside } from './security'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -37,7 +38,12 @@ export function handleAppScheme(rendererDir: string): void {
   protocol.handle(APP_SCHEME, async (request) => {
     const url = new URL(request.url)
     if (url.host !== 'app') return new Response('Forbidden', { status: 403 })
-    const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
+    let rel: string
+    try {
+      rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
+    } catch {
+      return new Response('Bad request', { status: 400 }) // malformed %-escape (review F-8)
+    }
     const file = path.join(rendererDir, rel)
     if (!isPathInside(rendererDir, file)) return new Response('Forbidden', { status: 403 })
     try {
@@ -50,16 +56,7 @@ export function handleAppScheme(rendererDir: string): void {
   })
 }
 
-/**
- * bmedit-media://<id>. No media roots are registered yet (task 2.1+), so every id is 403.
- * Ids are opaque tokens, never paths; the resolver will map id -> file inside the active root.
- */
-export function handleMediaScheme(resolveId: (id: string) => string | null = () => null): void {
-  protocol.handle(MEDIA_SCHEME, async (request) => {
-    const id = new URL(request.url).host
-    if (!isValidMediaId(id)) return new Response('Forbidden', { status: 403 })
-    const file = resolveId(id)
-    if (!file) return new Response('Forbidden', { status: 403 })
-    return new Response('Not implemented', { status: 501 })
-  })
+/** bmedit-media://<id>: only registered files inside the open workspace (see media.ts); everything else is 403. */
+export function handleMediaScheme(reg: MediaRegistry): void {
+  protocol.handle(MEDIA_SCHEME, (request) => serveMedia(request, reg))
 }

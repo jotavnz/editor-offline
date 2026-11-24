@@ -1,4 +1,4 @@
-import type { BmeditApi } from '../shared/api'
+import type { BmeditApi } from '../shared/ipc'
 
 declare global {
   interface Window {
