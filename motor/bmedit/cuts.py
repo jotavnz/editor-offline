@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from . import fillers as fl
 from . import proc
 
 
@@ -163,13 +164,26 @@ def split_long(segs, words, max_hold: float) -> list:
 
 
 def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True) -> dict:
-    """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason"}...]}. Cuts are the removed spans."""
+    """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason","confidence"}...], "proposals": [...]}.
+    Cuts are the removed spans. With word times, fillers and repeated takes come from `fillers.analyze`
+    (context rules, reason and confidence per decision): only those at or above APPLY_THRESHOLD are applied;
+    the rest are returned as `proposals` for the person to accept. Without words, the cue-level rules apply."""
     if not enable or duration <= 0:
-        return {"keep": [(0.0, float(duration))], "cuts": []}
+        return {"keep": [(0.0, float(duration))], "cuts": [], "proposals": []}
     segs = speech_segments(silences, duration, silence_cfg["pad"], silence_cfg["min_seg"])
     if not segs:
         raise NoSpeech("No se encontraron tramos de habla.")
-    removals = removal_candidates(cues, fillers) if cues else []
+    proposals = []
+    if words:
+        decisions = fl.analyze(words, fillers)
+        removals, prop = fl.split_actions(decisions)
+        proposals = [{"kind": d["kind"], "start": round(d["start"], 3), "end": round(d["end"], 3), "reason": d["why"],
+                      "confidence": d["confidence"]} for d in prop
+                     if not any(d["start"] >= r["start"] and d["end"] <= r["end"] for r in removals)]
+    else:
+        removals = removal_candidates(cues, fillers) if cues else []
+        for r in removals:
+            r.setdefault("confidence", 0.8)
     segs = [(s, e) for s, e in subtract(segs, removals) if e - s > 0]
     segs = snap_to_word_gaps(segs, words, removals)
     segs = [(s, e) for s, e in segs if e - s >= silence_cfg["min_seg"]]
@@ -181,11 +195,13 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
     bounds = segs + [(duration, duration)]
     for s, e in bounds:
         if s - pos > 0.02:
-            reasons = [r["why"] for r in removals if r["start"] < s and r["end"] > pos]
-            reasons = reasons or [f"silence {s - pos:.2f}s"]
-            cuts.append({"start": round(pos, 3), "end": round(s, 3), "reason": "; ".join(dict.fromkeys(reasons))[:190]})
+            hit = [r for r in removals if r["start"] < s and r["end"] > pos]
+            reasons = [r["why"] for r in hit] or [f"silence {s - pos:.2f}s"]
+            conf = min([r.get("confidence", 0.8) for r in hit]) if hit else 1.0
+            cuts.append({"start": round(pos, 3), "end": round(s, 3), "reason": "; ".join(dict.fromkeys(reasons))[:190],
+                         "confidence": conf, "kind": hit[0].get("kind", "removal") if hit else "silence"})
         pos = max(pos, e)
-    return {"keep": [(round(s, 3), round(e, 3)) for s, e in segs], "cuts": cuts}
+    return {"keep": [(round(s, 3), round(e, 3)) for s, e in segs], "cuts": cuts, "proposals": proposals}
 
 
 def total(keep) -> float:

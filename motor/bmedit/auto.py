@@ -3,8 +3,12 @@
 probe -> copy to raw/ -> WAV 16 kHz -> transcription (word times) -> cuts (silence, fillers, repeated takes)
 -> captions + hook text (ASS) -> single-filtergraph render with two-pass loudnorm -> minimal review -> draft.
 
-Not in this milestone (documented in project warnings): automatic hook proposals, keyword highlights, SFX,
-level-1 image/audio correction, performance router, HTML report."""
+Cut decisions carry a reason and a confidence: those at or above 0.75 are applied, lower ones are stored as
+proposals (d["proposals"]) for the person to accept. The hook text comes from --hook-text, or else from the best
+of three Spanish hook candidates picked from the transcript (d["hook"]).
+
+Not in this milestone (documented in project warnings): keyword highlights, SFX, level-1 image/audio correction,
+performance router, HTML report."""
 from __future__ import annotations
 
 import datetime
@@ -12,10 +16,10 @@ import json
 import time
 from pathlib import Path
 
-from . import ass, cuts, media, project, render, review, timeline, transcribe
+from . import ass, cuts, hooks, media, project, render, review, timeline, transcribe
 from .styles import Style, Workspace, resolve_pack
 
-PENDING = ("Pendiente (fuera de este hito): propuesta automatica de ganchos, resaltados, sonidos, correccion de imagen y audio "
+PENDING = ("Pendiente (fuera de este hito): resaltados, sonidos, correccion de imagen y audio "
            "Nivel 1, enrutamiento CPU/GPU, informe HTML.")
 
 
@@ -83,16 +87,31 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         d["keep"] = [{"start": s, "end": e, "zoom": (fcfg.get("zoom_pattern") or [1.0])[i % len(fcfg.get("zoom_pattern") or [1.0])]}
                      for i, (s, e) in enumerate(keep)]
         d["cuts"] = [{"id": f"c{i + 1}", "source": src["id"], "start": c["start"], "end": c["end"], "reason": c["reason"],
-                      "status": "accepted"} for i, c in enumerate(plan["cuts"])]
-        d["decisions"] = [{"stage": "cuts", "kind": c["reason"].split(" ")[0], "start": c["start"], "end": c["end"], "reason": c["reason"]}
-                          for c in plan["cuts"]]
-        _log(log, f"Cortes: {len(plan['cuts'])}; {dur:.1f} s -> {out_dur:.1f} s")
+                      "confidence": c.get("confidence", 1.0), "status": "accepted"} for i, c in enumerate(plan["cuts"])]
+        d["proposals"] = [{"id": f"p{i + 1}", "source": src["id"], "kind": p["kind"], "start": p["start"], "end": p["end"],
+                           "reason": p["reason"], "confidence": p["confidence"], "status": "proposed"}
+                          for i, p in enumerate(plan.get("proposals", []))]
+        d["decisions"] = [{"stage": "cuts", "kind": c.get("kind") or c["reason"].split(":")[0].split(" ")[0], "start": c["start"],
+                           "end": c["end"], "reason": c["reason"], "confidence": c.get("confidence", 1.0), "status": "applied"}
+                          for c in plan["cuts"]] +                          [{"stage": "cuts", "kind": p["kind"], "start": p["start"], "end": p["end"], "reason": p["reason"],
+                           "confidence": p["confidence"], "status": "proposed"} for p in plan.get("proposals", [])]
+        _log(log, f"Cortes: {len(plan['cuts'])} (propuestas: {len(d['proposals'])}); {dur:.1f} s -> {out_dur:.1f} s")
+        if d["proposals"]:
+            warnings.append(f"{len(d['proposals'])} corte(s) dudoso(s) no se aplicaron: quedan como propuestas para aprobar.")
 
         owords = timeline.remap_words(words, keep)
         hook_lines = hook_text.split("\n") if hook_text else None
+        hcfg = style.data.get("hook", {})
+        cands = hooks.hook_candidates(words, n=int(hcfg.get("candidates", 3)), exclude=plan["cuts"]) if words else []
+        d["hook"] = {"source": "manual" if hook_text else None, "text": hook_text, "candidates": cands}
         if fcfg.get("hook_text") and not hook_lines:
-            warnings.append("Este formato lleva texto de gancho y no se dio uno (use --hook-text). "
-                            "La propuesta automatica de ganchos no esta en este hito.")
+            top = hooks.choose_hook(cands)
+            if top:
+                hook_lines = top["lines"]
+                d["hook"].update(source="auto", text=top["text"])
+                _log(log, f"Gancho automatico ({top['score']:.0f}/100): {top['text']}")
+            else:
+                warnings.append("Este formato lleva texto de gancho y ninguna frase del habla es un buen gancho: escriba uno (--hook-text).")
         hook_dur = None
         if isinstance(fcfg.get("hook_text"), dict):
             hook_dur = fcfg["hook_text"].get("duration")

@@ -38,7 +38,7 @@ def main(argv=None) -> int:
     a.add_argument("--name", required=True, help="nombre corto del video (slug)")
     a.add_argument("--style", required=True)
     a.add_argument("--format", required=True)
-    a.add_argument("--hook-text", default=None, help="texto de gancho en pantalla (si el formato lo lleva)")
+    a.add_argument("--hook-text", default=None, help="texto de gancho en pantalla (si el formato lo lleva); sin esto se usa el mejor de 3 candidatos sacados del habla")
     a.add_argument("--gpu", action="store_true", help="codificar con GPU si existe (vuelve a CPU si falla)")
     a.add_argument("--model-path", default=None, help="carpeta local del modelo faster-whisper")
 
