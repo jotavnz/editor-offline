@@ -1,25 +1,77 @@
-; Custom NSIS hooks for electron-builder (R8 spike).  Generated copy: staging/installer-<mode>.nsh (placeholders filled by build.mjs).
-; The installer is elevated in per-machine mode (UAC prompt); in per-user mode firewall.ps1 exits 3 and the rules are skipped.
+; Custom NSIS hooks for electron-builder (task 2.7, ADR-017). Generated copy: staging/installer-<mode>.nsh, placeholders filled by
+; build.mjs (mode define, firewall group name, --lock-acl in machine mode).
+;
+; machine: per-machine, UAC once, fixed folder %ProgramFiles%\BMEdit (security sign-off Q-2: nothing can move it, so every script
+;          the elevated installer runs lives in an admin-only folder). Firewall group "BMEdit (sin internet)" must be created or
+;          the install stops (Q-5, fail closed). Models and library packs from .\componentes go to %ProgramData%\BMEdit (read-only).
+; user:    per-user TEST build, no elevation: firewall rules cannot be created, a visible notice says so (Q-5); packs go to <install>\data.
+; The elevated steps deliberately do NOT run from $PLUGINSDIR: that folder lives in the user's %TEMP%, which the same user's
+; unelevated processes can write to.
+
+@DEFINES@
+
+!macro customInit
+  !ifdef BMEDIT_MACHINE
+    ; Q-2: neither /D= nor a registry InstallLocation can move the per-machine install out of Program Files.
+    StrCpy $INSTDIR "$PROGRAMFILES64\BMEdit"
+  !endif
+!macroend
+
+!macro bmeditPowerShell
+  StrCpy $R9 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${IfNot} ${FileExists} "$R9"
+    StrCpy $R9 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+!macroend
 
 !macro customInstall
-  DetailPrint "BMEdit: firewall rules (outbound block for the engine programs)"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action add -InstallDir "$INSTDIR" -Prefix "@FW_PREFIX@"'
+  !ifdef BMEDIT_MACHINE
+    ${If} "$INSTDIR" != "$PROGRAMFILES64\BMEdit"
+      MessageBox MB_OK|MB_ICONSTOP "BMEdit se instala solo en $PROGRAMFILES64\BMEdit. La instalacion se detuvo." /SD IDOK
+      SetErrorLevel 6
+      Abort "Carpeta de instalacion no permitida"
+    ${EndIf}
+  !endif
+
+  DetailPrint "BMEdit: reglas de firewall (@GROUP@)"
+  !insertmacro bmeditPowerShell
+  bmedit_fw_retry:
+  nsExec::ExecToLog '"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action add -InstallDir "$INSTDIR" -Group "@GROUP@"'
   Pop $0
-  ${If} $0 == "3"
-    DetailPrint "BMEdit: not elevated, firewall rules NOT created. Run resources\installer\firewall.ps1 as administrator."
-  ${ElseIf} $0 != "0"
-    DetailPrint "BMEdit: firewall script returned $0"
+  ${If} $0 != "0"
+    !ifdef BMEDIT_MACHINE
+      MessageBox MB_RETRYCANCEL|MB_ICONSTOP "No se pudieron crear las reglas de firewall de BMEdit (codigo $0).$\r$\n$\r$\nSin ellas el editor no queda aislado de internet. Reintentar crea las reglas otra vez; Cancelar deshace la instalacion." /SD IDCANCEL IDRETRY bmedit_fw_retry
+      ; Fail closed: the files, shortcuts and uninstall entry are already in place at this point, so undo them before stopping.
+      DetailPrint "BMEdit: deshaciendo la instalacion"
+      ExecWait '"$INSTDIR\${UNINSTALL_FILENAME}" /S /allusers _?=$INSTDIR'
+      RMDir /r "$INSTDIR"
+      SetErrorLevel 4
+      Abort "Faltan las reglas de firewall: instalacion deshecha"
+    !else
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Instalacion de PRUEBA por usuario: no se crearon reglas de firewall (codigo $0).$\r$\nUn administrador debe ejecutar:$\r$\nresources\installer\firewall.ps1 -Action add -InstallDir <carpeta> -Group $\"@GROUP@$\"" /SD IDOK
+    !endif
   ${EndIf}
-  ; Shared packs folder (models, sound/LUT library) is filled by the separate pack installer or the updater.
-  CreateDirectory "$INSTDIR\packs"
+
+  DetailPrint "BMEdit: componentes (modelos y biblioteca) desde $EXEDIR\componentes"
+  nsExec::ExecToLog '"$INSTDIR\resources\python\python.exe" -I -B "$INSTDIR\resources\installer\packs.py" install --index "$INSTDIR\resources\installer\packs.json" --layout "$INSTDIR\resources\installer\layout.json" --install-dir "$INSTDIR" --source "$EXEDIR" @LOCKACL@'
+  Pop $1
+  ${If} $1 == "5"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Faltan componentes junto al instalador (carpeta componentes). BMEdit queda instalado, pero la transcripcion o la biblioteca no estaran disponibles hasta instalarlos: vuelva a ejecutar el instalador con la carpeta completa." /SD IDOK
+  ${ElseIf} $1 != "0"
+    MessageBox MB_OK|MB_ICONSTOP "Un componente no paso la verificacion (codigo $1) y NO se instalo. Copie de nuevo la carpeta completa del instalador y vuelva a ejecutarlo." /SD IDOK
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
-  ; Remove the firewall rules first (needs the script, which is still on disk at this point).
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action remove -InstallDir "$INSTDIR" -Prefix "@FW_PREFIX@"'
-  Pop $0
-  ; Files created after install (updater backups, packs) are not in the installer's file list. Only paths under $INSTDIR;
-  ; user data (%LOCALAPPDATA%\bmedit: workspaces, settings) is never touched here.
+  ; An upgrade runs the old uninstaller with --updated: keep the firewall group and the shared packs (the new version reuses them).
+  ${ifNot} ${isUpdated}
+    !insertmacro bmeditPowerShell
+    nsExec::ExecToLog '"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action remove -InstallDir "$INSTDIR" -Group "@GROUP@"'
+    Pop $0
+    ; Removes only the files the installer recorded in the data folder; never a folder that holds anything else.
+    nsExec::ExecToLog '"$INSTDIR\resources\python\python.exe" -I -B "$INSTDIR\resources\installer\packs.py" uninstall --layout "$INSTDIR\resources\installer\layout.json" --install-dir "$INSTDIR"'
+    Pop $0
+  ${endIf}
+  ; Never touched: %LOCALAPPDATA%\bmedit (workspaces.json, settings, speed log) and every workspace folder.
   RMDir /r "$INSTDIR\.update"
-  RMDir /r "$INSTDIR\packs"
 !macroend

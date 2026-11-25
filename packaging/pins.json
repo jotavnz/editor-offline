@@ -1,13 +1,42 @@
 {
- "_comment": "Pinned inputs of the installer build. Anything not listed here is not shipped. Hashes of ffmpeg/whisper/deep-filter live in ../motor/tools.json (single source of truth) and are re-checked at staging time.",
+ "_comment": "Pinned inputs of the installer build (task 2.7). Anything not listed here (or in ../motor/tools.json, the single source for ffmpeg/whisper/deep-filter/realesrgan/rife and the whisper.cpp model) is not shipped.",
  "python": {
   "version": "3.11.9",
   "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
   "md5_python_org": "6d9aa08531d48fcc261ba667e2df17c4",
   "sha256": "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b",
-  "checked": "2026-11-25: MD5 equals the value printed on python.org/downloads/release/python-3119; python.exe Authenticode = Valid, signer Python Software Foundation; SHA-256 computed on download over HTTPS (python.org publishes MD5 + sigstore/GPG, not SHA-256)"
+  "python_exe_sha256": "5f7b89a612c9b8af1d6456cdfcd1dbe5ca630849e79aebced9bee9a6694952ec",
+  "checked": "2026-11-25: MD5 equals the value printed on python.org/downloads/release/python-3119; python.exe Authenticode = Valid, signer CN=Python Software Foundation (re-checked 2026-11-25 on a fresh download, same zip SHA-256); SHA-256 computed on download over HTTPS (python.org publishes MD5 + sigstore/GPG, not SHA-256)"
  },
  "runtime_lock": "requirements.runtime.lock",
  "excluded_from_runtime": ["pytest","iniconfig","pluggy","pygments","jsonschema","jsonschema-specifications","referencing","rpds-py","attrs"],
- "wheelhouse_default": "%LOCALAPPDATA%/bmedit/wheelhouse"
+ "wheelhouse_default": "%LOCALAPPDATA%/bmedit/wheelhouse",
+ "packs": {
+  "_comment": "Component packs installed next to the base installer into the data root (ProgramData\\BMEdit). whisper-gpu is pinned by motor/tools.json (whisper_cpp.model).",
+  "whisper-gpu": {"version": "1"},
+  "whisper-cpu": {
+   "version": "1",
+   "model": "Systran/faster-whisper-medium, snapshot 08e178d48790749d25932bbc082711ddcfdfbc4f (the one the engine used in phases 0-2)",
+   "source": "%USERPROFILE%/.cache/huggingface/hub/models--Systran--faster-whisper-medium/snapshots/08e178d48790749d25932bbc082711ddcfdfbc4f",
+   "files": {
+    "config.json": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807",
+    "model.bin": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+   },
+   "checked": "2026-11-25: SHA-256 computed on this PC from the local Hugging Face cache (downloaded 2026-11-08). The engine loads it with local_files_only=True."
+  },
+  "biblioteca": {
+   "version": "1",
+   "source": "%LOCALAPPDATA%/bmedit/library",
+   "licence_files": ["luts/film-luts/LICENSE", "luts/film-luts/README.md", "sounds/kenney-interface-sounds/License.txt", "sounds/kenney-sci-fi-sounds/License.txt"],
+   "_files": "every file of library/sounds.json and library/luts.json, verified against its catalog SHA-256"
+  }
+ },
+ "build_tools": {
+  "_comment": "Downloaded once by electron-builder 26.18.1 from github.com/electron-userland/electron-builder-binaries into %LOCALAPPDATA%/electron-builder/Cache. electron-builder itself checks these SHA-256 (app-builder-lib/out/toolsets/windows.js); build.mjs re-checks the cached files before every build (security sign-off Q-9).",
+  "nsis-3.0.4.1/nsis-3.0.4.1.7z": "9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa",
+  "nsis-resources-3.4.1/nsis-resources-3.4.1.7z": "593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103",
+  "7zip@1.0.0/7zip-win-x64.tar.gz": "be071f15bd6da2f78fe81c6ddef2009b0c4d8a51f36b780cb806c7e6df95e1b3"
+ }
 }

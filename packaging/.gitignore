@@ -12,3 +12,4 @@ dist/
 *_key
 id_*
 !*.pub
+staging-cache/
