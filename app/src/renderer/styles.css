@@ -334,3 +334,32 @@ ul.plain li{overflow-wrap:anywhere}
 .perf-detail{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4);margin-top:var(--s4)}
 .parallel{justify-content:flex-start;color:var(--ink);font-size:var(--fs-md)}
 @media(max-width:760px){.perf-detail{grid-template-columns:1fr}.pv-bar{gap:var(--s1)}}
+/* Task 3.W1 · agregar, renombrar y quitar espacios. Cada tipo lleva su propio color aunque el espacio activo sea otro. */
+[data-accent=agency]{--c:#3fc1b0;--c-soft:#16342f}
+[data-accent=fcb]{--c:#e3a948;--c-soft:#3a2c12}
+.addbar{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin-top:var(--s5)}
+.addwrap{margin-top:var(--s5);max-width:760px}
+.addws{position:relative;overflow:hidden;padding:24px 28px 24px 34px}
+.addws::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--c)}
+.addws h2{font-size:20px;margin:0 0 4px}
+.addws h2:focus{outline:none}
+.addws .mode-picker{margin-top:var(--s4)}
+.addws .mode-grid.kinds{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.mode-card.kind>span>small{display:block;color:var(--ink2);margin-top:2px}
+.mode-card.kind b small{font-weight:400}
+.mode-card.kind input{accent-color:var(--c)}
+.mode-card.kind:has(input:checked){border-color:var(--c);background:var(--c-soft);box-shadow:inset 0 0 0 1px var(--c)}
+.mode-card.kind .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:1px}
+.addrow{margin-top:var(--s4)}
+.addrow input{width:100%;max-width:420px}
+.addrow .notice{margin-top:var(--s2)}
+.folderpick{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
+.folderpick .picked{display:inline-flex;gap:var(--s2);align-items:center;flex-wrap:wrap}
+.addws>.notice{margin-top:var(--s4)}
+.addws>.acts{display:flex;gap:var(--s2);margin-top:var(--s5);flex-wrap:wrap}
+.wscard .wsmanage{display:inline-flex;gap:var(--s1);margin-left:auto;position:relative;z-index:2}
+.wscard .wsmanage .btn::after{display:none}
+.wscard .wsrename{margin:10px 0 4px;position:relative;z-index:2}
+.wscard .wsrename input{width:100%;max-width:360px}
+.wscard .wsrename .acts{margin-top:var(--s2)}
+.wscard .wsrename .btn::after{display:none}

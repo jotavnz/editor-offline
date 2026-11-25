@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { BrowserWindow, app, dialog, ipcMain, session, type Session, type WebContents } from 'electron'
-import { Controller, handleRendererCall, type ExportAsk } from './controller'
+import { Controller, handleRendererCall, type ExportAsk, type RemoveAsk } from './controller'
 import { EngineClient } from './engine'
 import { buildEngineSpec } from './engine-config'
 import { MediaRegistry } from './media'
@@ -194,6 +194,37 @@ async function confirmExport(ask: ExportAsk): Promise<boolean> {
   return r.response === 0
 }
 
+/** Task 3.W1: native folder dialog for a new workspace (the path comes from the OS dialog; the engine validates it). */
+async function pickFolder(kind: 'agency' | 'office'): Promise<string | null> {
+  const win = mainWindow
+  const opts = {
+    title: kind === 'agency' ? 'Elegir la carpeta de la agencia (la que tiene clientes)' : 'Elegir la carpeta de la oficina (la que tiene marcas)',
+    buttonLabel: 'Elegir esta carpeta',
+    properties: ['openDirectory', 'dontAddToRecent'] as Array<'openDirectory' | 'dontAddToRecent'>
+  }
+  const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  return r.canceled || r.filePaths.length !== 1 ? null : r.filePaths[0]!
+}
+
+/** Task 3.W1: removing a workspace is confirmed natively; it only forgets the entry. */
+async function confirmRemoveWorkspace(ask: RemoveAsk): Promise<boolean> {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  const r = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Quitar espacio',
+    message: `¿Quitar «${ask.label}» de la lista de espacios?`,
+    detail:
+      'La carpeta y todos sus archivos se quedan donde están: no se borra nada del disco. Puedes volver a agregarla cuando quieras.' +
+      (ask.open ? ' Es el espacio abierto: se cerrará.' : ''),
+    buttons: ['Quitar de la lista', 'Cancelar'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  })
+  return r.response === 0
+}
+
 function startEngine(): void {
   const log = engineLogger()
   const emit = (e: BmEvent): void => {
@@ -206,7 +237,7 @@ function startEngine(): void {
     log(`engine-config-error ${(e as Error).message}`)
     engine = new EngineClient({ command: path.join(app.getPath('userData'), 'no-engine.exe'), args: [], env: {}, backoffMs: [], onLog: log })
   }
-  controller = new Controller({ engine, media, ui: new UiStore(path.join(app.getPath('userData'), 'ui-settings.json')), emit, pickFiles, confirmExport })
+  controller = new Controller({ engine, media, ui: new UiStore(path.join(app.getPath('userData'), 'ui-settings.json')), emit, pickFiles, confirmExport, pickFolder, confirmRemoveWorkspace })
   engine.start()
 }
 

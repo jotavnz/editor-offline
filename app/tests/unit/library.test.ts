@@ -80,6 +80,9 @@ describe('workspace helpers', () => {
   it('auto-opens only the remembered workspace that still exists', () => {
     expect(resolveBoot(list, { remember: true, last_workspace: list[1]! })).toEqual({ open: 'fcb', missing: null })
     expect(resolveBoot(list, { remember: false, last_workspace: list[1]! })).toEqual({ open: null, missing: null })
+    // task 3.W1: a registered workspace whose disk is offline is not opened; its own card shows the not-found state
+    const offline = list.map((w, i) => (i === 1 ? { ...w, available: false } : w))
+    expect(resolveBoot(offline, { remember: true, last_workspace: list[1]! })).toEqual({ open: null, missing: null })
     expect(resolveBoot(list, { remember: true, last_workspace: null })).toEqual({ open: null, missing: null })
   })
   it('reports a remembered workspace that is no longer listed (folder missing) and does not open it', () => {

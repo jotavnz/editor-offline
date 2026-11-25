@@ -205,7 +205,7 @@ class Protocol(unittest.TestCase):
     def test_workspace_list_open_and_styles(self):
         c = self.c
         lst = c.ok("workspace.list")["workspaces"]
-        self.assertEqual(lst, [{"workspace_id": "agencia-test", "kind": "agency", "label": "Agencia de prueba"}])
+        self.assertEqual(lst, [{"workspace_id": "agencia-test", "kind": "agency", "label": "Agencia de prueba", "available": True}])
         self.assertNotIn(str(self.root), json.dumps(lst))      # the list never carries a path
         self.assertEqual(c.call("workspace.open", {"workspace_id": "no-existe"})["error"]["code"], "E_NOT_FOUND")
         o = c.ok("workspace.open", {"workspace_id": "agencia-test"})

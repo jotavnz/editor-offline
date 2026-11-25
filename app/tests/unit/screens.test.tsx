@@ -67,13 +67,49 @@ describe('SpacesScreen (picker)', () => {
   it('explains an empty list (no workspaces configured) and an engine error, without inline styles', () => {
     const empty = renderToStaticMarkup(<SpacesScreen {...base} workspaces={[]} />)
     expect(empty).toContain('No hay espacios de trabajo configurados')
-    // First run of the installed app: there is no launcher in the install and no add-folder button yet (Phase 3).
-    expect(empty).toContain('workspaces.json')
-    expect(empty).toContain('Fase 3')
+    // Task 3.W1: no file to edit by hand any more; the screen itself adds the folder.
+    expect(empty).not.toContain('workspaces.json')
+    expect(empty).toContain('desde esta pantalla')
     const err = renderToStaticMarkup(<SpacesScreen {...base} workspaces={[]} error={{ code: 'E_ENGINE_DOWN', message: 'x' }} />)
     expect(err).toContain('El motor todavía no responde')
     expect(err).toContain('Reintentar')
     for (const h of [empty, err]) expect(h).not.toContain(' style=')
+  })
+})
+
+describe('SpacesScreen: workspaces from the app (task 3.W1)', () => {
+  const base = { workspaces: [agency, office], missing: null, remember: true, busy: null, error: null, onOpen: noop, onRemember: noop, onRetry: noop }
+  const manage = { onAdded: noop, onRename: async () => null, onRemove: noop }
+  it('first run (no workspaces): the add form is the screen, with both types and their colours, and no path field', () => {
+    const html = renderToStaticMarkup(<SpacesScreen {...base} {...manage} workspaces={[]} />)
+    expect(html).toContain('Agrega tu primer espacio de trabajo')
+    expect(html).toContain('data-testid="add-kind-agency"')
+    expect(html).toContain('data-testid="add-kind-office"')
+    expect(html).toMatch(/data-accent="agency"[^>]*>.*turquesa/s)
+    expect(html).toMatch(/data-accent="fcb"[^>]*>.*ámbar/s)
+    expect(html).toContain('Elegir carpeta…')
+    expect(html).toMatch(/<button[^>]*disabled[^>]*data-testid="add-save"/)
+    expect(html).not.toContain('No hay espacios de trabajo configurados')
+    expect(html).not.toMatch(/type="file"|webkitdirectory/)
+    expect(html).not.toContain(' style=')
+  })
+  it('with workspaces: an "Agregar espacio" button and rename / remove on each card; offline ones keep remove', () => {
+    const off: WorkspaceItem = { ...office, available: false }
+    const html = renderToStaticMarkup(<SpacesScreen {...base} {...manage} workspaces={[agency, off]} />)
+    expect(html).toContain('data-testid="add-space"')
+    expect(html).not.toContain('data-testid="add-space-form"')
+    expect(html).toContain('data-testid="ws-rename-agencia"')
+    expect(html).toContain('data-testid="ws-remove-agencia"')
+    expect(html).toContain('data-testid="ws-remove-fcb"')
+    expect(html).toContain('data-testid="ws-missing-fcb"')
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Abrir Oficina FCB/)
+  })
+  it('a confirmation notice is shown as status text, and labels are rendered as text (no HTML)', () => {
+    const evil: WorkspaceItem = { workspace_id: 'x', kind: 'agency', label: '<img src=x onerror=alert(1)>' }
+    const html = renderToStaticMarkup(<SpacesScreen {...base} {...manage} workspaces={[evil]} notice="Se agregó «A»." />)
+    expect(html).toContain('data-testid="spaces-notice"')
+    expect(html).not.toContain('<img src=x')
+    expect(html).toContain('&lt;img src=x')
   })
 })
 

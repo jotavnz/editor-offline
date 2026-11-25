@@ -8,6 +8,16 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 15:57 (Caracas) · Claude (`app-developer`): 3.W1 espacios desde la app
+
+Único agente en el árbol. **3.W1 HECHA**: en una PC sin `workspaces.json`, la pantalla de espacios es el formulario «Agrega tu primer espacio» (tipo agencia turquesa / oficina FCB ámbar, carpeta con el diálogo nativo, nombre). Luego: «+ Agregar espacio», «Cambiar nombre» y «Quitar…» (confirmación nativa; nunca borra la carpeta). El motor valida y escribe (`motor/bmedit/workspaces.py`, métodos `workspace.check/add/rename/remove`); la página solo ve un `root_id` opaco y el nombre de la carpeta. Agencia y oficina no se pueden solapar ni repetir. Evidencia: `docs/evidencia-3/3w1-*.png`. Revisión estática de `security-guardian`: aprobado con cambios; W1-01..W1-07 cerrados (ver `docs/plan/fases.md`, Estado 3.W1).
+
+**Pruebas, en serie:** motor 347 OK; app 197 unitarias y 62 E2E OK (capturas de 2.x restauradas); empaquetado 49 OK.
+
+**Para Job:** con el build instalado actual (sin 3.W1) la app sigue sin poder agregar espacios; hace falta un instalador nuevo cuando lo decidas (no lo reconstruí, por la regla de no tocar `packaging/dist`).
+
+**Siguiente:** Fase 3 en orden (editor para corregir), luego 3.E1-3.E3.
+
 ## 2026-11-25 · Claude (`app-developer`): hallazgos de la firma 2.7 cerrados
 
 Único agente en el árbol. Todo está confirmado y enviado a `origin/main`.

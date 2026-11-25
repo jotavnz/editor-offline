@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import guard, home, perf, proc
+from . import guard, home, perf, proc, workspaces
 from .paths import PathError, check_local_root, is_reparse
 
 WS_FILE = "workspaces.json"
@@ -27,26 +27,18 @@ def _slug(stem: str) -> str:
 
 
 def load_workspaces() -> list:
-    try:
-        data = json.loads((home.home_dir() / WS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    """The registered workspaces whose folder is reachable now (task 3.W1: the registry itself lives in workspaces.py)."""
     out = []
-    for w in data.get("workspaces", []) if isinstance(data, dict) else []:
+    for w in workspaces.read_raw():
         try:
-            if w["kind"] in ("agency", "office") and re.match(r"^[a-z0-9-]{1,40}$", w["id"]):
-                out.append({"id": w["id"], "kind": w["kind"], "root": str(check_local_root(w["root"])), "label": str(w.get("label", w["id"]))[:60]})
-        except (KeyError, PathError, TypeError, ValueError):
+            out.append({**w, "root": str(workspaces.check_registered(w["kind"], w["root"]))})
+        except (PathError, OSError, ValueError):
             continue
     return out
 
 
 def save_workspaces(ws_list) -> None:
-    p = home.home_dir() / WS_FILE
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"workspaces": ws_list}, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    workspaces.save(ws_list)
 
 
 def ask_choice(title, options, input_fn, out, default=1):
@@ -138,12 +130,16 @@ def main(argv=None, input_fn=input, out=print) -> int:
         while True:
             root = input_fn("Carpeta raiz del espacio (ruta completa): ").strip().strip('"')
             try:
-                root = str(check_local_root(root))
+                base_label = "Agencia" if kind == "agency" else "Oficina"
+                taken = {w["label"].casefold() for w in workspaces.read_raw()}
+                label, n = base_label, 2
+                while label.casefold() in taken:
+                    label, n = f"{base_label} {n}", n + 1
+                workspaces.add(kind, root, label)
                 break
             except (PathError, ValueError, OSError) as e:
                 out(f"Ruta no valida: {e}")
-        wl = [{"id": "principal" if kind == "agency" else "oficina", "kind": kind, "root": root, "label": "Agencia" if kind == "agency" else "Oficina"}]
-        save_workspaces(wl)
+        wl = load_workspaces()
     w = wl[ask_choice("Espacio de trabajo", [f"{x['label']} ({'turquesa' if x['kind'] == 'agency' else 'ambar'})" for x in wl], input_fn, out)] if len(wl) > 1 else wl[0]
     ws = Workspace(w["id"], w["kind"], Path(w["root"]))
     owners = _owners(ws)

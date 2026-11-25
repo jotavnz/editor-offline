@@ -8,7 +8,8 @@ Protocol `bmedit.ipc/1`
   request   {"id": <int>, "method": "<name>", "params": {...}}
   response  {"id": <int>, "result": {...}}  |  {"id": <int|null>, "error": {"code": "E_...", "message": "..."}}
   event     {"event": "progress"|"job.done"|"job.error"|"job.cancelled", ...}
-Methods: hello, system.info, settings.get, settings.set, workspace.list, workspace.open, styles.list, job.start,
+Methods: hello, system.info, settings.get, settings.set, workspace.list, workspace.open, workspace.check, workspace.add,
+workspace.rename, workspace.remove (task 3.W1), styles.list, job.start,
 job.cancel, job.list, project.list, project.get, report.path, project.export (needs approve=true), clip.check, project.decide,
 project.rerender, project.proxy (540p preview of the source, ADR-005), project.hook (choose 1 of the 3 hooks), style.fromReference (queued job: style draft from a reference video, ADR-011/R5), style.saveDraft.
 
@@ -32,7 +33,7 @@ import traceback
 from pathlib import Path
 
 from . import export as export_mod
-from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles
+from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles, workspaces
 from . import paths
 from .paths import PathError, check_clip_path as _check_clip, redact, check_slug, is_reparse, safe_join
 
@@ -61,6 +62,8 @@ SLUG = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9-]{0,62}\Z"}
 UUID = {"type": "string", "pattern": r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z"}
 JOB_ID = {"type": "string", "pattern": r"^j[0-9]{1,9}\Z"}
 EMPTY = {"type": "object", "additionalProperties": False, "properties": {}}
+ROOT = {"type": "string", "minLength": 3, "maxLength": 1024}
+LABEL = {"type": "string", "minLength": 1, "maxLength": 80}
 
 
 def _obj(required=(), **props):
@@ -77,6 +80,11 @@ SCHEMAS = {
                      "minProperties": 1},
     "workspace.list": EMPTY,
     "workspace.open": _obj(["workspace_id"], workspace_id=SLUG),
+    # task 3.W1: the root is chosen in a native dialog of the app's main process; the engine validates it (workspaces.py)
+    "workspace.check": _obj(["kind", "root"], kind={"enum": ["agency", "office"]}, root=ROOT),
+    "workspace.add": _obj(["kind", "root", "label"], kind={"enum": ["agency", "office"]}, root=ROOT, label=LABEL),
+    "workspace.rename": _obj(["workspace_id", "label"], workspace_id=SLUG, label=LABEL),
+    "workspace.remove": _obj(["workspace_id"], workspace_id=SLUG),
     "styles.list": _obj(owner=SLUG),
     "job.start": _obj(
         ["kind", "source", "owner", "name", "style", "format"],
@@ -150,7 +158,9 @@ class Server:
             "hello": (self.m_hello, False), "system.info": (self.m_system_info, True), "settings.get": (self.m_settings_get, False),
             "perf.table": (self.m_perf_table, True),
             "settings.set": (self.m_settings_set, False), "workspace.list": (self.m_ws_list, False),
-            "workspace.open": (self.m_ws_open, False), "styles.list": (self.m_styles_list, False),
+            "workspace.open": (self.m_ws_open, False), "workspace.check": (self.m_ws_check, False),
+            "workspace.add": (self.m_ws_add, False), "workspace.rename": (self.m_ws_rename, False),
+            "workspace.remove": (self.m_ws_remove, False), "styles.list": (self.m_styles_list, False),
             "job.start": (self.m_job_start, False), "job.cancel": (self.m_job_cancel, False), "job.list": (self.m_job_list, False),
             "project.list": (self.m_project_list, False), "project.get": (self.m_project_get, False),
             "report.path": (self.m_report_path, False), "project.export": (self.m_export, True),
@@ -356,7 +366,29 @@ class Server:
         return {"settings": perf.save_settings(**p), "modes": _modes()}
 
     def m_ws_list(self, _p):
-        return {"workspaces": [{"workspace_id": w["id"], "kind": w["kind"], "label": w["label"]} for w in launcher.load_workspaces()]}
+        # every registered workspace, with `available` false when its folder is not reachable now (disk not connected)
+        return {"workspaces": workspaces.list_public()}
+
+    # ---- task 3.W1: register, rename and remove workspaces from the app
+    def m_ws_check(self, p):
+        return workspaces.check(p["kind"], p["root"])
+
+    def m_ws_add(self, p):
+        return workspaces.add(p["kind"], p["root"], p["label"])
+
+    def m_ws_rename(self, p):
+        return workspaces.rename(p["workspace_id"], p["label"])
+
+    def m_ws_remove(self, p):
+        """Only the registry entry goes; the folder is never touched. The open workspace is closed first (refused while busy)."""
+        with self.lock:
+            is_open = self.ws is not None and self.ws.id == p["workspace_id"]
+            if is_open and (self.running or self.queue or self.exporting or self.busy_projects):
+                raise RpcError("E_BUSY", "hay videos en proceso en este espacio: espere o cancele antes de quitarlo")
+            r = workspaces.remove(p["workspace_id"])
+            if is_open:
+                self.ws, self.projects = None, {}
+        return {**r, "closed": is_open}
 
     def m_ws_open(self, p):
         known = {w["id"]: w for w in launcher.load_workspaces()}
@@ -883,6 +915,8 @@ def _fallbacks(warnings) -> list:
 def _map_error_raw(e):
     if isinstance(e, OSError) and getattr(e, "errno", None) == errno.ENOSPC:
         return "E_DISK_FULL", "No hay espacio en el disco. Libere espacio y vuelva a intentarlo; el proyecto no se perdio."
+    if isinstance(e, workspaces.WorkspaceError):
+        return "E_WORKSPACE", str(e)[:300]
     if isinstance(e, PathError):
         return "E_PATH", str(e)[:300]
     if isinstance(e, styles.StyleError):

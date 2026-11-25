@@ -2,7 +2,7 @@
 //   renderer --window.bmedit.<fn>--> preload --ipcRenderer.invoke('bm:<name>')--> main --validated--> bmedit serve (stdin/stdout)
 // Three layers of validators: (1) RENDERER_PARAMS: what the renderer may ask, closed objects; (2) ENGINE_RESULT: what the engine
 // may answer (checked before anything reaches the renderer); (3) ENGINE_EVENT: engine events. The renderer handles ids, never paths.
-import { CLIP_ID, JOB_ID, SLUG, UUID, anyJson, arr, bool, int, lit, nullable, num, obj, oneOf, opt, rec, str, type V } from './validate'
+import { CLIP_ID, JOB_ID, ROOT_ID, SLUG, UUID, anyJson, arr, bool, int, lit, nullable, num, obj, oneOf, opt, rec, str, type V } from './validate'
 
 export const PROTOCOL = 'bmedit.ipc/1'
 export const MAX_LINE = 1_000_000
@@ -15,6 +15,10 @@ const projectId = str({ pattern: UUID })
 const text = (max = 300) => str({ max })
 // S-9: no control characters and no lone surrogates in the hook text (it ends up in an .ass file and in project.json)
 const hookText = str({ max: 200, pattern: /^[^\x00-\x08\x0b-\x1f\ud800-\udfff]*$/u })
+// Task 3.W1: a workspace name. No control, format (bidi) or surrogate characters; the engine checks it again (workspaces.check_label).
+export const WS_LABEL_MAX = 60
+const wsLabel = str({ min: 1, max: WS_LABEL_MAX, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]+$/u })
+const kind = oneOf(KINDS)
 export const PROPOSAL_STATUS = ['proposed', 'accepted', 'rejected'] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUS)[number]
 
@@ -30,6 +34,12 @@ export const RENDERER_PARAMS = {
   'settings.set': obj({ ...qualityOptions, performance_mode: opt(oneOf(MODES)), parallel_videos: opt(int({ min: 1, max: 3 })) }),
   'workspace.list': obj({}),
   'workspace.open': obj({ workspace_id: slug }),
+  // Task 3.W1: register, rename, remove. The folder is chosen in a NATIVE dialog of the main process (pickRoot) and checked by the
+  // engine; the page only gets an opaque root_id and the folder's name. Removing asks a native confirmation and never deletes a folder.
+  'workspace.pickRoot': obj({ kind }),
+  'workspace.add': obj({ root_id: str({ pattern: ROOT_ID }), kind, label: wsLabel }),
+  'workspace.rename': obj({ workspace_id: slug, label: wsLabel }),
+  'workspace.remove': obj({ workspace_id: slug }),
   // Local UI settings (answered by the main process, never by the engine): remember the last workspace.
   'ui.get': obj({}),
   'ui.set': obj({
@@ -129,7 +139,11 @@ export const ENGINE_RESULT = {
   }, lenient),
   'settings.get': obj({ settings, modes }, lenient),
   'settings.set': obj({ settings, modes }, lenient),
-  'workspace.list': obj({ workspaces: arr(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient), 100) }, lenient),
+  'workspace.list': obj({ workspaces: arr(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), available: opt(bool) }, lenient), 100) }, lenient),
+  'workspace.check': obj({ name: text(200), owners: int({ min: 0 }), suggested_label: text(80) }, lenient),
+  'workspace.add': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient),
+  'workspace.rename': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient),
+  'workspace.remove': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), closed: bool }, lenient),
   'workspace.open': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), root: text(1000), owners: arr(slug, 500) }, lenient),
   'styles.list': obj(
     {
@@ -310,6 +324,16 @@ export interface ClipsResult {
   canceled: boolean
 }
 
+/** Task 3.W1: a folder chosen in the native dialog and accepted by the engine. `root_id` is opaque; the path never leaves main. */
+export type PickedRoot =
+  | { canceled: true }
+  | { canceled: false; root_id: string; kind: 'agency' | 'office'; name: string; owners: number; suggested_label: string }
+export interface WorkspaceRef {
+  workspace_id: string
+  kind: 'agency' | 'office'
+  label: string
+}
+
 export interface UiSettings {
   remember: boolean
   last_workspace: { workspace_id: string; kind: 'agency' | 'office'; label: string } | null
@@ -375,6 +399,12 @@ export interface BmeditApi {
   settingsSet: (p: RendererParams<'settings.set'>) => Promise<Result<SettingsView>>
   workspacesList: () => Promise<Result<{ workspaces: WorkspaceItem[] }>>
   workspaceOpen: (workspaceId: string) => Promise<Result<OpenedWorkspace>>
+  /** Task 3.W1: native folder dialog (main) + engine check. The page gets a root_id and the folder's name, never the path. */
+  workspacePickRoot: (kind: 'agency' | 'office') => Promise<Result<PickedRoot>>
+  workspaceAdd: (p: { root_id: string; kind: 'agency' | 'office'; label: string }) => Promise<Result<WorkspaceRef>>
+  workspaceRename: (workspaceId: string, label: string) => Promise<Result<WorkspaceRef>>
+  /** Native confirmation in main; removing only forgets the entry, the folder is never touched. */
+  workspaceRemove: (workspaceId: string) => Promise<Result<{ removed: boolean; closed: boolean }>>
   uiGet: () => Promise<Result<UiSettings>>
   uiSet: (p: { remember?: boolean; last_workspace?: UiSettings['last_workspace'] }) => Promise<Result<UiSettings>>
   stylesList: (owner?: string) => Promise<Result<{ styles: StyleItem[] }>>

@@ -13,6 +13,7 @@ export interface Boot {
 export function resolveBoot(list: readonly WorkspaceItem[], ui: UiSettings): Boot {
   const last = ui.last_workspace
   if (!ui.remember || !last) return { open: null, missing: null }
-  if (list.some((w) => w.workspace_id === last.workspace_id)) return { open: last.workspace_id, missing: null }
-  return { open: null, missing: last }
+  const hit = list.find((w) => w.workspace_id === last.workspace_id)
+  if (hit && hit.available !== false) return { open: last.workspace_id, missing: null }
+  return { open: null, missing: hit ? null : last } // a registered but offline workspace shows its own not-found card
 }

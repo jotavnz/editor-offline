@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import type { EngineStatus, OpenedWorkspace, ProjectItem, UiSettings, WorkspaceItem } from '../shared/ipc'
+import type { EngineStatus, OpenedWorkspace, ProjectItem, UiSettings, WorkspaceItem, WorkspaceRef } from '../shared/ipc'
 import { DebugPanel } from './DebugPanel'
 import { Shortcuts } from './components/Shortcuts'
 import { TopBar } from './components/TopBar'
@@ -33,6 +33,7 @@ export function App() {
   const [current, setCurrent] = useState<OpenedWorkspace | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [openError, setOpenError] = useState<Err>(null)
+  const [spacesNotice, setSpacesNotice] = useState<string | null>(null)
   const [projects, setProjects] = useState<ProjectsState | null>(null)
   const [help, setHelp] = useState(false)
   const [jobs, dispatch] = useReducer(jobsReducer, [])
@@ -58,6 +59,7 @@ export function App() {
     async (id: string, list: WorkspaceItem[] | null) => {
       setBusy(id)
       setOpenError(null)
+      setSpacesNotice(null)
       loadSeq.current++ // N-3: any list in flight belongs to the workspace we are leaving: invalidate it before the answer
       setProjects(null)
       const r = await window.bmedit.workspaceOpen(id)
@@ -156,6 +158,39 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // ---- task 3.W1: add, rename and remove workspaces (paths stay in the main process; the engine validates and writes)
+  const onAdded = (w: WorkspaceRef) => {
+    setSpacesNotice(`Se agregó «${w.label}». Ya puedes abrirlo.`)
+    setOpenError(null)
+    void load()
+  }
+  const onRename = async (id: string, label: string): Promise<Err> => {
+    const r = await window.bmedit.workspaceRename(id, label)
+    if (!r.ok) return r.error
+    setWorkspaces((list) => (list ? list.map((x) => (x.workspace_id === id ? { ...x, label: r.value.label } : x)) : list))
+    setCurrent((c) => (c && c.workspace_id === id ? { ...c, label: r.value.label } : c))
+    setUi((u) => (u.last_workspace?.workspace_id === id ? { ...u, last_workspace: { ...u.last_workspace, label: r.value.label } } : u))
+    setSpacesNotice(`El espacio ahora se llama «${r.value.label}».`)
+    return null
+  }
+  const onRemove = async (id: string) => {
+    const label = workspaces?.find((w) => w.workspace_id === id)?.label ?? ''
+    const r = await window.bmedit.workspaceRemove(id)
+    if (!r.ok) {
+      setOpenError(r.error)
+      return
+    }
+    if (!r.value.removed) return
+    if (r.value.closed || current?.workspace_id === id) {
+      loadSeq.current++
+      setCurrent(null)
+      setProjects(null)
+    }
+    if (missing?.workspace_id === id) setMissing(null)
+    setSpacesNotice(`Se quitó «${label}» de la lista. La carpeta y sus archivos siguen en el disco.`)
+    void load()
+  }
+
   const rememberChanged = (v: boolean) => {
     setUi((u) => ({ ...u, remember: v }))
     void window.bmedit.uiSet({ remember: v }).then((u) => u.ok && setUi(u.value))
@@ -200,6 +235,10 @@ export function App() {
           lastId={ui.last_workspace?.workspace_id ?? null}
           onOpen={(id) => void openWorkspace(id, workspaces)}
           onRemember={rememberChanged}
+          notice={spacesNotice}
+          onAdded={onAdded}
+          onRename={onRename}
+          onRemove={(id) => void onRemove(id)}
           onRetry={() => {
             setOpenError(null)
             void load()

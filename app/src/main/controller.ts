@@ -5,6 +5,7 @@ import path from 'node:path'
 import { baseName, looksLikeLocalPath, ClipStage } from './clips'
 import { EngineError, type EngineClient } from './engine'
 import { MediaRegistry } from './media'
+import { RootStage } from './roots'
 import {
   RENDERER_PARAMS,
   type BmEvent,
@@ -12,6 +13,7 @@ import {
   type EngineStatus,
   type ExportOptions,
   type OpenedWorkspace,
+  type PickedRoot,
   type ProjectItem,
   type ProjectView,
   type RendererMethod,
@@ -45,6 +47,17 @@ export interface ControllerDeps {
   /** Native confirmation (main process). true only when the person pressed "Exportar". */
   confirmExport: (ask: ExportAsk) => Promise<boolean>
   clips?: ClipStage
+  /** Task 3.W1: native folder dialog (main process). The chosen folder, or null when cancelled. */
+  pickFolder?: (kind: 'agency' | 'office') => Promise<string | null>
+  /** Task 3.W1: native confirmation before forgetting a workspace. true only when the person pressed "Quitar". */
+  confirmRemoveWorkspace?: (ask: RemoveAsk) => Promise<boolean>
+}
+
+export interface RemoveAsk {
+  label: string
+  kind: 'agency' | 'office'
+  /** It is the workspace open right now (it will be closed). */
+  open: boolean
 }
 
 /** S-5 / N-4 second barrier: any absolute path that reaches a message becomes its file name. */
@@ -77,6 +90,7 @@ export class Controller {
   private running = new Set<string>()
   private exportPending = false
   private readonly clips: ClipStage
+  private readonly roots = new RootStage()
   private workspaceGeneration = 0
 
   constructor(private readonly d: ControllerDeps) {
@@ -165,6 +179,25 @@ export class Controller {
         this.d.media.setRoot(r['root']) // the root stays in main; the renderer gets ids only
         return { ...this.openWorkspace }
       }
+      case 'workspace.pickRoot':
+        return this.pickRoot(params['kind'])
+      case 'workspace.add': {
+        const root = this.roots.resolve(params['root_id'], params['kind'])
+        if (!root) throw new EngineError('E_NOT_FOUND', 'La carpeta elegida ya no está disponible para ese tipo de espacio: vuelve a elegirla.')
+        const r = (await e.request('workspace.add', { kind: params['kind'], root, label: params['label'] })) as Obj
+        this.roots.forget(params['root_id']) // single use; a refusal keeps it so the person can fix the name and retry
+        return { workspace_id: r['workspace_id'], kind: r['kind'], label: r['label'] }
+      }
+      case 'workspace.rename': {
+        const r = (await e.request('workspace.rename', params)) as Obj
+        const ow = this.openWorkspace
+        if (ow && ow.workspace_id === r['workspace_id']) this.openWorkspace = { ...ow, label: r['label'] }
+        const last = this.d.ui.get().last_workspace
+        if (last && last.workspace_id === r['workspace_id']) this.d.ui.set({ last_workspace: { ...last, label: r['label'] } })
+        return { workspace_id: r['workspace_id'], kind: r['kind'], label: r['label'] }
+      }
+      case 'workspace.remove':
+        return this.removeWorkspace(params['workspace_id'])
       case 'clips.pick': {
         const generation = this.workspaceGeneration
         return this.stageMany(await this.d.pickFiles(), 0, true, generation)
@@ -222,6 +255,35 @@ export class Controller {
     if (!remember) patch.last_workspace = null // asked not to be remembered: do not keep which brand was used
     this.d.ui.set(patch)
     return this.d.ui.get()
+  }
+
+  // ---------------------------------------------------------------- workspaces from the app (task 3.W1)
+  private async pickRoot(kind: 'agency' | 'office'): Promise<PickedRoot> {
+    const folder = this.d.pickFolder ? await this.d.pickFolder(kind) : null
+    if (folder === null || folder === undefined || folder === '') return { canceled: true }
+    if (!looksLikeLocalPath(folder))
+      throw new EngineError('E_PATH', 'Elige una carpeta de un disco de esta PC (con letra de unidad): no se admiten rutas de red ni de dispositivo.')
+    const r = (await this.d.engine.request('workspace.check', { kind, root: folder }, 30_000)) as Obj
+    return { canceled: false, root_id: this.roots.stage(folder, kind), kind, name: r['name'], owners: r['owners'], suggested_label: r['suggested_label'] }
+  }
+
+  private async removeWorkspace(id: string): Promise<{ removed: boolean; closed: boolean }> {
+    if (this.exportPending) throw new EngineError('E_BUSY', 'Hay una exportación pendiente.')
+    const list = ((await this.d.engine.request('workspace.list', {}, 60_000)) as Obj)['workspaces'] as Array<{ workspace_id: string; kind: 'agency' | 'office'; label: string }>
+    const item = list.find((w) => w.workspace_id === id)
+    if (!item) throw new EngineError('E_NOT_FOUND', 'Ese espacio ya no está registrado.')
+    const open = this.openWorkspace?.workspace_id === id
+    const ok = this.d.confirmRemoveWorkspace ? await this.d.confirmRemoveWorkspace({ label: item.label, kind: item.kind, open }) : false
+    if (ok !== true) return { removed: false, closed: false }
+    const r = (await this.d.engine.request('workspace.remove', { workspace_id: id })) as Obj
+    if (r['closed'] === true || open) {
+      this.openWorkspace = null
+      this.workspaceGeneration++
+      this.clips.clear()
+      this.d.media.setRoot(null)
+    }
+    if (this.d.ui.get().last_workspace?.workspace_id === id) this.d.ui.set({ last_workspace: null })
+    return { removed: true, closed: r['closed'] === true }
   }
 
   // ---------------------------------------------------------------- clip intake
