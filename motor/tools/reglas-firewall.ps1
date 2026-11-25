@@ -14,7 +14,9 @@ $bin = "C:\Users\Job\AppData\Local\bmedit\bin"
 $programas = @(
     @{ Nombre = "BMEdit ffmpeg - sin internet";      Ruta = "$bin\ffmpeg.exe" },
     @{ Nombre = "BMEdit ffprobe - sin internet";     Ruta = "$bin\ffprobe.exe" },
-    @{ Nombre = "BMEdit deep-filter - sin internet"; Ruta = "$bin\deep-filter-0.5.6-x86_64-pc-windows-msvc.exe" }
+    @{ Nombre = "BMEdit deep-filter - sin internet"; Ruta = "$bin\deep-filter-0.5.6-x86_64-pc-windows-msvc.exe" },
+    @{ Nombre = "BMEdit realesrgan - sin internet";  Ruta = "$bin\realesrgan\realesrgan-ncnn-vulkan.exe" },
+    @{ Nombre = "BMEdit rife - sin internet";        Ruta = "$bin\rife\rife-ncnn-vulkan.exe" }
 )
 # whisper.cpp para la GPU (se agrega solo si ya fue compilado)
 $whisper = Get-ChildItem "$bin\whisper-vulkan" -Filter "*.exe" -ErrorAction SilentlyContinue

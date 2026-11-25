@@ -40,5 +40,51 @@
    "sha256": "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
    "source": "huggingface.co/ggerganov/whisper.cpp (SHA-1 verified against the official README; SHA-256 equals the HF ETag)"
   }
+ },
+ "realesrgan_ncnn": {
+  "version": "Real-ESRGAN-ncnn-vulkan 20220424 (xinntao/Real-ESRGAN release v0.2.5.0, exe built 2022-04-24)",
+  "dir": "realesrgan",
+  "exe": "realesrgan-ncnn-vulkan.exe",
+  "location": "%LOCALAPPDATA%/bmedit/bin/realesrgan/",
+  "source": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
+  "zip_sha256": "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d",
+  "zip_size": 45474481,
+  "digest_published": "none (GitHub API digest=null for this 2022 release); hash computed on download 2026-11-25 over HTTPS from the official release",
+  "audit": "auditar-repo.py: only binaries (exe + vcomp140.dll MS-signed); exe imports kernel32/ole32/oleaut32/vcomp140/vulkan-1 only (no network DLLs); exe not Authenticode-signed",
+  "note": "models/ and vcomp140.dll kept; vcomp140d.dll (debug CRT), demo images and onepiece_demo.mp4 not installed. Use realesr-animevideov3-x2 (fast); realesrgan-x4plus is ~30x slower.",
+  "files": {
+   "models/realesr-animevideov3-x2.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
+   "models/realesr-animevideov3-x2.param": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04",
+   "models/realesr-animevideov3-x3.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
+   "models/realesr-animevideov3-x3.param": "d1a5755008791d09b57e3425fc9dd0bd26b00fdf79c606210bc0e693f8230881",
+   "models/realesr-animevideov3-x4.bin": "548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d",
+   "models/realesr-animevideov3-x4.param": "850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e",
+   "models/realesrgan-x4plus-anime.bin": "fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc",
+   "models/realesrgan-x4plus-anime.param": "2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4",
+   "models/realesrgan-x4plus.bin": "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf",
+   "models/realesrgan-x4plus.param": "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86",
+   "realesrgan-ncnn-vulkan.exe": "07e49f7cbb4ede01ae4dd4c399d3a7e5846e3d2085c3128eff881e55cb7b1a0c",
+   "vcomp140.dll": "8f72ef2e483465444b2059fc6744d6cb22cd8d8a27f6fa56befd2a42dcd0f78b"
+  }
+ },
+ "rife_ncnn": {
+  "version": "rife-ncnn-vulkan 20221029 (nihui/rife-ncnn-vulkan release 20221029)",
+  "dir": "rife",
+  "exe": "rife-ncnn-vulkan.exe",
+  "location": "%LOCALAPPDATA%/bmedit/bin/rife/",
+  "source": "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip",
+  "zip_sha256": "d8e4d772d26cd8006ef0ad0bc82eb191b53c68677d1ae2f42506d74cbbbea606",
+  "zip_size": 431540241,
+  "digest_published": "none (GitHub API digest=null); hash computed on download 2026-11-25 over HTTPS from the official release",
+  "audit": "auditar-repo.py: only binaries (exe + vcomp140.dll MS-signed) and README git clone line; exe imports kernel32/ole32/oleaut32/vcomp140/vulkan-1 only; exe not Authenticode-signed",
+  "note": "only models rife-v4.6 (default) and rife-v4 installed; only rife-v4* support -n (frame count); rife-UHD/-u fails with -n.",
+  "files": {
+   "rife-ncnn-vulkan.exe": "4b970319db2814c82b15fceed8193151560a676a9eb63f20d4877be77b98f44f",
+   "rife-v4.6/flownet.bin": "f334ed2260149ce0188a6dcf049844e8b0cdd912e01cbcfb63553157d2508958",
+   "rife-v4.6/flownet.param": "28df14d57a225725ee5386f52eba422488450d37c9f40800ed4f62e8ba846692",
+   "rife-v4/flownet.bin": "f307230e32bffeaef5d27a1ea48ec4a67371f99e363ffde1f0f62016a1f725b4",
+   "rife-v4/flownet.param": "8698b5a482922817ff2be3cd1dbe77dbe39eb7a8ddb2c6d7c0f27b9373bc870a",
+   "vcomp140.dll": "54fe6b087528b33c2969143d811eb62f1bd49071d37de9db0745fc079764d698"
+  }
  }
 }
