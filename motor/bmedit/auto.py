@@ -88,6 +88,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
     off = frozenset(off or ())
+    if reuse is not None and isinstance(reuse.data.get("edits"), dict):   # Phase 3 (3.3): fixes the person turned off for this clip
+        from . import edit as edit_mod
+        off = off | frozenset(edit_mod.quality_off(reuse))
     style = style or resolve_pack(style_id, ws, owner_slug)
     if (style.data.get("provenance") or {}).get("review") == "sin revisar":
         raise ValueError("Este estilo todavia esta sin revisar.")
@@ -301,14 +304,18 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         # ---- SFX by style rules
         sfx_plan = sfx.plan_sfx(style.data.get("sfx_rules", {}).get(fmt), pack_dir=style.dir, style_id=style.id, keep=keep,
                                 out_dur=out_dur, hook_visible=bool(hook_lines and fcfg.get("hook_text")), highlights=hls)
-        if sfx_plan["placements"]:
-            fx["sfx"] = sfx_plan["placements"]
+        placed = sfx_plan["placements"]
+        if reuse is not None and isinstance(d.get("edits"), dict):   # Phase 3 (3.3): sounds the person removed or moved
+            from . import edit as edit_mod                            # (project.json keeps what the rules placed, so it can be undone)
+            placed = edit_mod.apply_sfx_edits(placed, d["edits"])
+        if placed:
+            fx["sfx"] = placed
         d["sfx"] = {"rules": sfx_plan["rules"],
                     "placements": [{k: v for k, v in p.items() if k != "file"} for p in sfx_plan["placements"]],
                     "skipped": sfx_plan["skipped"]}
         decisions += [{"stage": "sfx", "kind": p["on"], "start": p["t"],
                        "reason": p["reason"] + f" - {p['sound']} ({p['gain_db']:g} dB)", "status": "applied"}
-                      for p in sfx_plan["placements"]]
+                      for p in placed]
         if sfx_plan["skipped"]:
             warnings.append(f"{len(sfx_plan['skipped'])} sonido(s) no se colocaron (ver decisiones).")
 

@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.3 (paneles del editor)
+
+**3.3 HECHA**: pestañas Cortes, Sonidos y Arreglos en el inspector del Editor; recuperar un corte automático (también silencios), quitar, recuperar o mover un sonido, apagar un arreglo en este clip; todo con deshacer y aplicado al rearmar. Evidencia `docs/evidencia-3/3-3-*.png`. **Siguiente:** 3.4 (vista exacta de 5 s).
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.2 (pantalla Editor)
 
 **3.2 HECHA**: pantalla Editor (desde la Revisión, «Corregir en el editor»): clic en una palabra la corta o la recupera, Mayús+clic corta un tramo, el inspector corrige una palabra sin mover tiempos, I/O + «Cortar tramo», Ctrl+Z / Ctrl+Y, vista previa que salta los cortes al instante y «Rearmar el borrador». Evidencia `docs/evidencia-3/3-2-editor.png`. Pruebas: app 202 unitarias + 68 E2E OK, empaquetado 49 OK; el motor no cambió (último verde: 360 en `8ba0a4c`). **Siguiente:** 3.3 (paneles y pistas de la línea de tiempo).

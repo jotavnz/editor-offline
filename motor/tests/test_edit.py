@@ -173,3 +173,64 @@ class RenderInputs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def with_panels(pr):
+    d = pr.data
+    d["sfx"] = {"rules": 1, "skipped": [], "placements": [
+        {"t": 0.1, "sound": "pop", "source": "library:pop", "gain_db": -12, "max_len": 1.2, "on": "hook", "reason": "aparece el gancho"},
+        {"t": 3.0, "sound": "ping", "source": "library:ping", "gain_db": -14, "max_len": 1.2, "on": "number", "reason": "numero: 3"}]}
+    d["corrections"] = {"s1": {"off": [], "video": [
+        {"id": "denoise", "label": "Reduccion de ruido de imagen", "enabled": True, "applied": True, "reason": "ruido medido", "before": {}, "params": {}}],
+        "audio": [{"id": "voice_denoise", "label": "Limpieza de voz", "enabled": True, "applied": False, "reason": "no hace falta", "before": {}, "params": {}}]}}
+    project.save(pr)
+    return pr
+
+
+class Panels(unittest.TestCase):
+    """Task 3.3: cuts without words (silences), sounds and per-clip fixes, all undoable and applied on the next rebuild."""
+
+    def setUp(self):
+        self.pr = with_panels(make_project(f"edit-{self._testMethodName}"[:50]))
+
+    def test_view_lists_cuts_sounds_and_fixes(self):
+        v = edit.view(self.pr)["panels"]
+        self.assertEqual([(c["kind"], c["start"], c["end"]) for c in v["cuts"]], [("auto", 1.4, 1.9), ("proposal", 2.2, 2.5)])
+        self.assertEqual([(s["on"], s["t"], s["state"]) for s in v["sfx"]], [("hook", 0.1, "on"), ("number", 3.0, "on")])
+        self.assertEqual([(q["id"], q["applied"], q["off"]) for q in v["quality"]], [("denoise", True, False), ("voice_denoise", False, False)])
+
+    def test_restore_a_silence_cut_by_time_and_cut_it_again(self):
+        v = edit.apply(self.pr, 0, [{"op": "span.restore", "start": 1.4, "end": 1.9}])
+        self.assertTrue(v["panels"]["cuts"][0]["restored"])
+        self.assertTrue(any(s <= 1.65 <= e for s, e in [(k["start"], k["end"]) for k in project.load(self.pr.dir).data["keep"]]))
+        self.assertEqual(edit.render_inputs(project.load(self.pr.dir))["protect"], [(1.4, 1.9)])
+        v = edit.apply(self.pr, 1, [{"op": "span.cut", "start": 1.4, "end": 1.9}])
+        self.assertFalse(v["panels"]["cuts"][0]["restored"])
+        with self.assertRaises(edit.EditError):
+            edit.apply(self.pr, 2, [{"op": "span.restore", "start": 3.0, "end": 2.0}])
+        with self.assertRaises(edit.EditError):
+            edit.apply(self.pr, 2, [{"op": "span.restore", "start": 0.0, "end": 99.0}])
+
+    def test_remove_restore_and_move_a_sound(self):
+        v = edit.apply(self.pr, 0, [{"op": "sfx.remove", "on": "number", "t": 3.0}])
+        self.assertEqual([s["state"] for s in v["panels"]["sfx"]], ["on", "removed"])
+        v = edit.apply(self.pr, 1, [{"op": "sfx.restore", "on": "number", "t": 3.0}, {"op": "sfx.move", "on": "hook", "t": 0.1, "to": 0.6}])
+        self.assertEqual([(s["state"], s["to"]) for s in v["panels"]["sfx"]], [("moved", 0.6), ("on", None)])
+        self.assertTrue(v["dirty"])
+        # the rebuild applies it to whatever the rules place again (same rule, about the same time)
+        placed = [{"t": 0.1, "on": "hook", "sound": "pop"}, {"t": 3.02, "on": "number", "sound": "ping"}]
+        out = edit.apply_sfx_edits(placed, project.load(self.pr.dir).data["edits"])
+        self.assertEqual([(p["on"], p["t"]) for p in out], [("hook", 0.6), ("number", 3.02)])
+        with self.assertRaises(edit.EditError):
+            edit.apply(self.pr, 2, [{"op": "sfx.remove", "on": "number", "t": 9.0}])      # no sound there
+        with self.assertRaises(edit.EditError):
+            edit.apply(self.pr, 2, [{"op": "sfx.move", "on": "hook", "t": 0.1, "to": -1}])
+
+    def test_turn_a_fix_off_for_this_clip(self):
+        v = edit.apply(self.pr, 0, [{"op": "quality.set", "id": "denoise", "on": False}])
+        self.assertTrue(v["panels"]["quality"][0]["off"])
+        self.assertEqual(edit.quality_off(project.load(self.pr.dir)), ["denoise"])
+        v = edit.undo(self.pr)
+        self.assertFalse(v["panels"]["quality"][0]["off"])
+        with self.assertRaises(edit.EditError):
+            edit.apply(self.pr, v["rev"], [{"op": "quality.set", "id": "rm -rf", "on": False}])

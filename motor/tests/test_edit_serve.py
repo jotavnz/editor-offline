@@ -78,3 +78,40 @@ class EditOverServe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PanelsOverServe(unittest.TestCase):
+    """Task 3.3 with a real pass: a fix turned off for this clip shows as "off" after the rebuild; a removed sound is not mixed
+    (the project still lists what the rules placed, so it can be brought back)."""
+
+    def test_quality_and_sfx_edits_reach_the_rebuild(self):
+        home, root = make_home("serve-panels")
+        c = Client(home)
+        try:
+            c.ok("workspace.open", {"workspace_id": "agencia-test"})
+            jid = c.ok("job.start", {"kind": "auto", "source": {"kind": "test_clip"}, "owner": "cliente-demo", "name": "paneles",
+                                     "style": "base-barketing", "format": "hablado"})["job_id"]
+            pid = c.until_event("job.done", jid, timeout=240)["result"]["project_id"]
+            v = c.ok("edit.get", {"project_id": pid})
+            ids = [q["id"] for q in v["panels"]["quality"]]
+            self.assertIn("denoise", ids)
+            sounds = v["panels"]["sfx"]
+            ops = [{"op": "quality.set", "id": "denoise", "on": False}]
+            if sounds:
+                ops.append({"op": "sfx.remove", "on": sounds[0]["on"], "t": sounds[0]["t"]})
+            bad = c.call("edit.apply", {"project_id": pid, "base_rev": 0, "ops": [{"op": "quality.set", "id": "../x", "on": False}]})
+            self.assertEqual(bad["error"]["code"], "E_INVALID_PARAMS")
+            v = c.ok("edit.apply", {"project_id": pid, "base_rev": 0, "ops": ops})
+            self.assertTrue(next(q for q in v["panels"]["quality"] if q["id"] == "denoise")["off"])
+            self.assertTrue(v["needs_render"])
+            j2 = c.ok("project.rerender", {"project_id": pid})["job_id"]
+            c.until_event("job.done", j2, timeout=240)
+            g = c.ok("project.get", {"project_id": pid})
+            self.assertTrue(any(d["stage"] == "quality" and d.get("kind") == "denoise" and d["status"] == "off" for d in g["decisions"]))
+            v = c.ok("edit.get", {"project_id": pid})
+            if sounds:
+                self.assertEqual(v["panels"]["sfx"][0]["state"], "removed")           # still listed, can be brought back
+                self.assertFalse(any(d["stage"] == "sfx" and abs(d["start"] - sounds[0]["t"]) < 0.25 for d in g["decisions"]))
+            self.assertEqual(c.bad_lines, [])
+        finally:
+            c.close()

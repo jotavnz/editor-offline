@@ -131,6 +131,10 @@ export function PreviewPlayer(p: {
     syncAfter(t)
   }
 
+  // the editor can shorten the video while it is shown: the clock never stays past the new end
+  useEffect(() => {
+    setVnow((v) => Math.min(v, vt.duration))
+  }, [vt])
   const onTime = p.onTime
   useEffect(() => {
     onTime?.(vt.toSource(vnow))

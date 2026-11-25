@@ -21,11 +21,33 @@ const wsLabel = str({ min: 1, max: WS_LABEL_MAX, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}
 const kind = oneOf(KINDS)
 // Phase 3 (3.2): one edit of the transcript. Closed: words.cut / words.restore take a range, word.text a word and its new text.
 const wordIdx = int({ min: 0, max: 200_000 })
-const editOp: V<{ op: 'words.cut' | 'words.restore'; from: number; to: number } | { op: 'word.text'; i: number; text: string }> = (x, p = '$') => {
-  const o = x as { op?: unknown }
-  if (typeof x === 'object' && x !== null && (o.op === 'words.cut' || o.op === 'words.restore'))
-    return obj({ op: oneOf(['words.cut', 'words.restore'] as const), from: wordIdx, to: wordIdx })(x, p)
-  return obj({ op: lit('word.text'), i: wordIdx, text: str({ min: 1, max: 60, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]+$/u }) })(x, p)
+const secs = (x: unknown, p = '$'): number => {
+  const n = num(x, p)
+  if (n < 0 || n > 100_000) throw new ValidationError(`${p}: valor fuera de rango`)
+  return n
+}
+export const QUALITY_IDS = ['exposure', 'white_balance', 'denoise', 'sharpen', 'stabilize', 'lut', 'voice_denoise', 'highpass', 'dehum', 'deesser', 'level_match'] as const
+export const SFX_ON = ['hook', 'cut', 'keyword', 'number', 'periodic'] as const
+const editOp: V<EditOp> = (x, p = '$') => {
+  const op = typeof x === 'object' && x !== null ? (x as { op?: unknown }).op : undefined
+  switch (op) {
+    case 'words.cut':
+    case 'words.restore':
+      return obj({ op: oneOf(['words.cut', 'words.restore'] as const), from: wordIdx, to: wordIdx })(x, p)
+    case 'word.text':
+      return obj({ op: lit('word.text'), i: wordIdx, text: str({ min: 1, max: 60, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]+$/u }) })(x, p)
+    case 'span.restore':
+    case 'span.cut':
+      return obj({ op: oneOf(['span.restore', 'span.cut'] as const), start: secs, end: secs })(x, p)
+    case 'sfx.remove':
+    case 'sfx.restore':
+      return obj({ op: oneOf(['sfx.remove', 'sfx.restore'] as const), on: oneOf(SFX_ON), t: secs })(x, p)
+    case 'sfx.move':
+      return obj({ op: lit('sfx.move'), on: oneOf(SFX_ON), t: secs, to: secs })(x, p)
+    case 'quality.set':
+      return obj({ op: lit('quality.set'), id: oneOf(QUALITY_IDS), on: bool })(x, p)
+  }
+  throw new ValidationError(`${p}: cambio desconocido`)
 }
 const editOps = (x: unknown, p = '$') => {
   const list = arr(editOp, 200)(x, p)
@@ -138,7 +160,15 @@ const editView = obj(
       can_redo: bool,
       needs_render: bool,
       keep: arr(obj({ start: num, end: num }, lenient), 5000),
-      words: arr(obj({ i: int({ min: 0 }), text: text(80), start: num, end: num, state: oneOf(WORD_STATES), edited: bool }, lenient), 200_000)
+      words: arr(obj({ i: int({ min: 0 }), text: text(80), start: num, end: num, state: oneOf(WORD_STATES), edited: bool }, lenient), 200_000),
+      panels: obj(
+        {
+          cuts: arr(obj({ kind: oneOf(['auto', 'manual', 'proposal'] as const), id: opt(nullable(text(20))), start: num, end: num, reason: text(200), restored: bool, status: opt(nullable(text(20))) }, lenient), 5000),
+          sfx: arr(obj({ on: text(20), t: num, sound: text(80), source: text(120), gain_db: opt(nullable(num)), reason: text(200), state: oneOf(['on', 'removed', 'moved'] as const), to: nullable(num) }, lenient), 500),
+          quality: arr(obj({ id: text(40), label: text(80), applied: bool, reason: text(200), off: bool }, lenient), 50)
+        },
+        lenient
+      )
     },
     lenient
   )
@@ -425,7 +455,14 @@ export type BmEvent =
 
 export type EditView = Out<typeof editView>
 export type EditWord = EditView['words'][number]
-export type EditOp = { op: 'words.cut' | 'words.restore'; from: number; to: number } | { op: 'word.text'; i: number; text: string }
+export type EditPanels = EditView['panels']
+export type EditOp =
+  | { op: 'words.cut' | 'words.restore'; from: number; to: number }
+  | { op: 'word.text'; i: number; text: string }
+  | { op: 'span.restore' | 'span.cut'; start: number; end: number }
+  | { op: 'sfx.remove' | 'sfx.restore'; on: (typeof SFX_ON)[number]; t: number }
+  | { op: 'sfx.move'; on: (typeof SFX_ON)[number]; t: number; to: number }
+  | { op: 'quality.set'; id: (typeof QUALITY_IDS)[number]; on: boolean }
 
 export type ExportOptions = Omit<RendererParams<'project.export'>, 'project_id'>
 export type PerformanceTable = Out<(typeof ENGINE_RESULT)['perf.table']>

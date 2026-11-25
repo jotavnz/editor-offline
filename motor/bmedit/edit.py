@@ -26,6 +26,12 @@ MAX_WORD = 60
 EDITABLE = ("draft", "reviewed", "exported")
 HISTORY = "edits-history.json"
 MIN_GAP = 0.02
+SFX_MATCH = 0.25          # a placed sound is "the same" when its rule matches and its time is this close (seconds)
+MAX_SFX_EDITS = 200
+QUALITY_IDS = ("exposure", "white_balance", "denoise", "sharpen", "stabilize", "lut",
+               "voice_denoise", "highpass", "dehum", "deesser", "level_match")
+SFX_ON = ("hook", "cut", "keyword", "number", "periodic")
+MANUAL_REASON = "corte manual de la persona"
 
 
 class EditError(ValueError):
@@ -64,6 +70,8 @@ def _edits(d) -> dict:
         e = {}
     return {"rev": int(e.get("rev", 0)), "cut_words": [list(r) for r in e.get("cut_words", [])],
             "restore_words": [list(r) for r in e.get("restore_words", [])], "word_text": dict(e.get("word_text", {})),
+            "restore_spans": [list(x) for x in e.get("restore_spans", [])], "sfx": [dict(x) for x in e.get("sfx", [])],
+            "quality_off": list(e.get("quality_off", [])),
             "base_keep": e.get("base_keep"), "dirty": bool(e.get("dirty", False))}
 
 
@@ -195,6 +203,59 @@ def _save_history(proj, h) -> None:
         raise
 
 
+def _duration(d):
+    return float((d.get("sources") or [{}])[0].get("duration") or 0.0)
+
+
+def _sfx_match(p, x) -> bool:
+    return p.get("on") == x.get("on") and abs(float(p.get("t", -99)) - float(x.get("t", 99))) <= SFX_MATCH
+
+
+def apply_sfx_edits(placements, edits) -> list:
+    """The person's sound edits applied to what the style rules placed (remove, or move to another output time)."""
+    out = []
+    for p in placements:
+        hit = next((x for x in (edits or {}).get("sfx", []) if _sfx_match(p, x)), None)
+        if hit and hit.get("action") == "remove":
+            continue
+        if hit and hit.get("action") == "move":
+            p = dict(p, t=round(float(hit["to"]), 3), reason=(str(p.get("reason", "")) + " (movido por la persona)")[:200])
+        out.append(p)
+    return sorted(out, key=lambda x: x["t"])
+
+
+def quality_off(proj) -> list:
+    return list(_edits(proj.data)["quality_off"])
+
+
+def _panels(d, e) -> dict:
+    rs = [(float(a), float(b)) for a, b in e["restore_spans"]]
+    cuts = []
+    for c in d.get("cuts", []):
+        a, b = float(c["start"]), float(c["end"])
+        manual = MANUAL_REASON in str(c.get("reason", ""))
+        cuts.append({"kind": "manual" if manual else "auto", "id": c.get("id"), "start": round(a, 3), "end": round(b, 3),
+                     "reason": str(c.get("reason", ""))[:200], "restored": any(x <= a + 1e-3 and y >= b - 1e-3 for x, y in rs)})
+    for x in d.get("proposals", []):
+        cuts.append({"kind": "proposal", "id": x.get("id"), "start": round(float(x["start"]), 3), "end": round(float(x["end"]), 3),
+                     "reason": str(x.get("reason", ""))[:200], "restored": False, "status": x.get("status")})
+    cuts.sort(key=lambda c: c["start"])
+    sfx = []
+    for pl in (d.get("sfx") or {}).get("placements", []):
+        hit = next((x for x in e["sfx"] if _sfx_match(pl, x)), None)
+        state = {"remove": "removed", "move": "moved"}.get((hit or {}).get("action"), "on")
+        sfx.append({"on": pl.get("on"), "t": round(float(pl.get("t", 0)), 3), "sound": str(pl.get("sound", ""))[:80],
+                    "source": str(pl.get("source", ""))[:120], "gain_db": pl.get("gain_db"), "reason": str(pl.get("reason", ""))[:200],
+                    "state": state, "to": hit["to"] if state == "moved" else None})
+    quality = []
+    for src in (d.get("corrections") or {}).values():
+        for it in list(src.get("video", [])) + list(src.get("audio", [])):
+            quality.append({"id": it.get("id"), "label": str(it.get("label", ""))[:80], "applied": bool(it.get("applied")),
+                            "reason": str(it.get("reason", ""))[:200], "off": it.get("id") in e["quality_off"]})
+        break   # one source per project today
+    return {"cuts": cuts, "sfx": sfx, "quality": quality}
+
+
 def view(proj) -> dict:
     d = proj.data
     e = _edits(d)
@@ -203,7 +264,8 @@ def view(proj) -> dict:
     h = _load_history(proj)
     return {"rev": e["rev"], "dirty": e["dirty"], "can_undo": bool(h["undo"]), "can_redo": bool(h["redo"]),
             "words": [{"i": i, "text": e["word_text"].get(str(i), w["word"]), "start": round(w["start"], 3), "end": round(w["end"], 3),
-                       "state": st[i], "edited": str(i) in e["word_text"]} for i, w in enumerate(words)]}
+                       "state": st[i], "edited": str(i) in e["word_text"]} for i, w in enumerate(words)],
+            "panels": _panels(d, e)}
 
 
 # ------------------------------------------------------------------ changes
@@ -216,6 +278,10 @@ def _check_text(text) -> str:
     if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") for c in s):
         raise EditError("la palabra tiene caracteres no permitidos")
     return s
+
+
+def _num(x):
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) < 1e7 else None
 
 
 def _apply_ops(d, words, e, ops) -> None:
@@ -249,6 +315,43 @@ def _apply_ops(d, words, e, ops) -> None:
                 e["word_text"].pop(str(i), None)
             else:
                 e["word_text"][str(i)] = text
+        elif kind in ("span.restore", "span.cut"):
+            a, b = _num(op.get("start")), _num(op.get("end"))
+            dur = _duration(d)
+            if a is None or b is None or not 0 <= a < b <= dur + 1e-6:
+                raise EditError("tramo fuera del video")
+            a, b = round(a, 3), round(b, 3)
+            spans = [x for x in e["restore_spans"] if not (x[0] < b and x[1] > a)]
+            if kind == "span.restore":
+                spans.append([a, b])
+            e["restore_spans"] = sorted(spans)
+        elif kind in ("sfx.remove", "sfx.restore", "sfx.move"):
+            on, t = op.get("on"), _num(op.get("t"))
+            placed = (d.get("sfx") or {}).get("placements", [])
+            if on not in SFX_ON or t is None or not any(_sfx_match(pl, {"on": on, "t": t}) for pl in placed):
+                raise EditError("no hay un sonido de esa regla en ese momento")
+            rest = [x for x in e["sfx"] if not _sfx_match(x, {"on": on, "t": t})]
+            if kind == "sfx.remove":
+                rest.append({"on": on, "t": round(t, 3), "action": "remove"})
+            elif kind == "sfx.move":
+                to = _num(op.get("to"))
+                out_dur = sum(float(k["end"]) - float(k["start"]) for k in d.get("keep", []))
+                if to is None or not 0 <= to <= max(0.0, out_dur - 0.05):
+                    raise EditError("el sonido debe quedar dentro del video")
+                rest.append({"on": on, "t": round(t, 3), "action": "move", "to": round(to, 3)})
+            if len(rest) > MAX_SFX_EDITS:
+                raise EditError("demasiados cambios de sonido")
+            e["sfx"] = rest
+        elif kind == "quality.set":
+            qid, on = op.get("id"), op.get("on")
+            if qid not in QUALITY_IDS or not isinstance(on, bool):
+                raise EditError("arreglo desconocido")
+            off = set(e["quality_off"])
+            if on:
+                off.discard(qid)
+            else:
+                off.add(qid)
+            e["quality_off"] = sorted(off)
         else:
             raise EditError("cambio desconocido")
     e["cut_words"], e["restore_words"] = _to_runs(cut), _to_runs(restored)
@@ -261,25 +364,26 @@ def _commit(proj, e, h) -> dict:
     d = proj.data
     words = _raw_words(proj)
     dur = (d.get("sources") or [{}])[0].get("duration")
-    d["keep"] = compose_keep(e["base_keep"], _spans(e["cut_words"], words), _spans(e["restore_words"], words), dur)
+    restore = _spans(e["restore_words"], words) + [(float(a), float(b)) for a, b in e["restore_spans"]]
+    d["keep"] = compose_keep(e["base_keep"], _spans(e["cut_words"], words), restore, dur)
     d["edits"] = e
     _save_history(proj, h)
     project.save(proj)       # atomic (temp + os.replace), validated against the schema
     return view(proj)
 
 
-def _editable(proj, words):
+def _editable(proj, words, ops=()):
     d = proj.data
     if d.get("status") not in EDITABLE:
         raise EditError(f"el video esta en estado '{d.get('status')}': espere a que termine para editarlo")
-    if not words:
+    if not words and any(isinstance(o, dict) and str(o.get("op", "")).startswith("word") for o in ops):
         raise EditError("este video no tiene transcripcion para editar")
 
 
 def apply(proj, base_rev: int, ops) -> dict:
     d = proj.data
     words = _raw_words(proj)
-    _editable(proj, words)
+    _editable(proj, words, ops if isinstance(ops, list) else [])
     e = _edits(d)
     if base_rev != e["rev"]:
         raise Conflict("el proyecto cambio mientras tanto: se recargo la ultima version")
@@ -297,7 +401,7 @@ def apply(proj, base_rev: int, ops) -> dict:
 
 
 def _snap(e) -> dict:
-    return {k: copy.deepcopy(e[k]) for k in ("cut_words", "restore_words", "word_text", "base_keep")}
+    return {k: copy.deepcopy(e[k]) for k in ("cut_words", "restore_words", "word_text", "base_keep", "restore_spans", "sfx", "quality_off")}
 
 
 def _step(proj, src: str, dst: str) -> dict:
@@ -328,9 +432,10 @@ def render_inputs(proj) -> dict:
     """What the automatic pass needs to rebuild the draft with the person's edits."""
     e = _edits(proj.data)
     words = _raw_words(proj)
-    removals = [{"start": a, "end": b, "why": "corte manual de la persona", "confidence": 1.0, "kind": "manual"}
+    removals = [{"start": a, "end": b, "why": MANUAL_REASON, "confidence": 1.0, "kind": "manual"}
                 for a, b in _spans(e["cut_words"], words)]
-    return {"removals": removals, "protect": _spans(e["restore_words"], words), "words": corrected_words(proj),
+    protect = _spans(e["restore_words"], words) + [(float(a), float(b)) for a, b in e["restore_spans"]]
+    return {"removals": removals, "protect": protect, "words": corrected_words(proj), "sfx": e["sfx"], "quality_off": e["quality_off"],
             "has_edits": bool(e["cut_words"] or e["restore_words"] or e["word_text"])}
 
 

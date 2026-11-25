@@ -3,13 +3,16 @@
 // word without moving its times, I/O mark a stretch on the preview and "Cortar tramo" removes the words inside it. Every change is
 // saved by the engine at once (atomic); the draft is rebuilt on request.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type { EditOp, EditView, EditWord, ProjectView, ProxyView } from '../../shared/ipc'
+import type { EditOp, EditView, EditWord, ProjectView, ProposalStatus, ProxyView } from '../../shared/ipc'
 import { Notice } from '../components/Notice'
+import { CutsPanel, FixesPanel, SoundsPanel } from './EditorPanels'
 import { PreviewPlayer } from '../components/PreviewPlayer'
 import { vclock as clock } from '../lib/timeline'
 import { wordsInRange, wordClass, WORD_STATE_LABEL } from '../lib/editor'
 
 type Err = { code: string; message: string } | null
+type Tab = 'word' | 'cuts' | 'sfx' | 'fixes'
+const TABS: Array<[Tab, string]> = [['word', 'Palabra'], ['cuts', 'Cortes'], ['sfx', 'Sonidos'], ['fixes', 'Arreglos']]
 
 export function EditorScreen(p: { projectId: string; tick: number; onRerendered: (projectId: string, slug: string, jobId: string) => void; onReview: () => void }) {
   const [project, setProject] = useState<ProjectView | null>(null)
@@ -25,6 +28,7 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
   const [now, setNow] = useState(0)
   const [mark, setMark] = useState<{ in: number | null; out: number | null }>({ in: null, out: null })
   const [saved, setSaved] = useState<string>('Sin cambios')
+  const [tab, setTab] = useState<Tab>('word')
 
   const load = useCallback(async () => {
     const [g, e] = await Promise.all([window.bmedit.projectGet(p.projectId), window.bmedit.editGet(p.projectId)])
@@ -150,6 +154,13 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [step, now])
+
+  const decide = async (id: string, status: ProposalStatus) => {
+    const r = await window.bmedit.decideProposals(p.projectId, [{ id, status }])
+    if (!r.ok) return setError(r.error)
+    await load()
+    setSaved('Guardado automáticamente')
+  }
 
   const rerender = async () => {
     if (!project) return
@@ -282,10 +293,17 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
             </span>
           </div>
         </section>
-        <aside className="ed-side" aria-labelledby="ed-side-h">
-          <h2 id="ed-side-h" className="sh">
-            Inspector
-          </h2>
+        <aside className="ed-side" aria-label="Inspector">
+          <div className="tabs" role="tablist" aria-label="Paneles del inspector">
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`tp-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} data-testid={`tab-${id}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`tp-${tab}`} aria-labelledby={`tab-${tab}`} className="tp">
+            {tab === 'word' ? (
+              <>
           {selWord ? (
             <form onSubmit={(e) => void correct(e)} data-testid="word-fix-form">
               <span className="chip acc">
@@ -313,6 +331,15 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
             <dt>Borrador</dt>
             <dd data-testid="editor-render-state">{view.needs_render ? 'Falta rearmar con tus cambios' : 'Al día'}</dd>
           </dl>
+              </>
+            ) : tab === 'cuts' ? (
+              <CutsPanel panels={view.panels} editable={editable} busy={busy} send={send} onSeek={(t) => setSeek({ t, nonce: Date.now() })} onDecide={(id, st) => void decide(id, st)} />
+            ) : tab === 'sfx' ? (
+              <SoundsPanel panels={view.panels} editable={editable} busy={busy} send={send} outDuration={keep.reduce((s2, k) => s2 + (k.end - k.start), 0)} />
+            ) : (
+              <FixesPanel panels={view.panels} editable={editable} busy={busy} send={send} />
+            )}
+          </div>
         </aside>
       </div>
     </div>
