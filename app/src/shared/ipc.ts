@@ -26,6 +26,11 @@ const secs = (x: unknown, p = '$'): number => {
   if (n < 0 || n > 100_000) throw new ValidationError(`${p}: valor fuera de rango`)
   return n
 }
+const exactDur = (x: unknown, p = '$'): number => {
+  const n = num(x, p)
+  if (n < 0.2 || n > 5) throw new ValidationError(`${p}: entre 0,2 y 5 segundos`)
+  return n
+}
 export const QUALITY_IDS = ['exposure', 'white_balance', 'denoise', 'sharpen', 'stabilize', 'lut', 'voice_denoise', 'highpass', 'dehum', 'deesser', 'level_match'] as const
 export const SFX_ON = ['hook', 'cut', 'keyword', 'number', 'periodic'] as const
 const editOp: V<EditOp> = (x, p = '$') => {
@@ -116,6 +121,8 @@ export const RENDERER_PARAMS = {
   // Task 2.4: the 540p proxy for the review preview (built once by the engine) and choosing one of the 3 hook candidates.
   'project.proxy': obj({ project_id: projectId }),
   'project.hook': obj({ project_id: projectId, choice: int({ min: 0, max: 9 }) }),
+  // Phase 3 (3.4): exact view, up to 5 s of the output rendered by the engine with the current edits (the draft is not touched)
+  'project.exact': obj({ project_id: projectId, start: secs, duration: opt(exactDur) }),
   // S-3: NO approval flag. The approval is a native confirmation shown by the main process (Controller.confirmExport); a renderer that
   // sends `approve` (true or not) is refused by the closed schema.
   'project.export': obj({ project_id: projectId, profile: opt(oneOf(['draft', 'final'])), resolution: opt(oneOf(['source', '720'])), fps: opt(exportFps) }),
@@ -275,6 +282,7 @@ export const ENGINE_RESULT = {
     lenient
   ),
   'project.hook': obj({ hook: hookObj, needs_render: bool }, lenient),
+  'project.exact': obj({ file, start: num, duration: num, encoder: text(60), elapsed_s: num }, lenient),
   'clip.check': obj(
     { name: text(200), size_bytes: num, duration: num, w: nullable(int()), h: nullable(int()), fps: opt(nullable(num)), has_audio: bool },
     lenient
@@ -464,6 +472,13 @@ export type EditOp =
   | { op: 'sfx.move'; on: (typeof SFX_ON)[number]; t: number; to: number }
   | { op: 'quality.set'; id: (typeof QUALITY_IDS)[number]; on: boolean }
 
+export interface ExactView {
+  media_url: string
+  start: number
+  duration: number
+  elapsed_s: number
+}
+
 export type ExportOptions = Omit<RendererParams<'project.export'>, 'project_id'>
 export type PerformanceTable = Out<(typeof ENGINE_RESULT)['perf.table']>
 
@@ -508,6 +523,8 @@ export interface BmeditApi {
   styleFromReference: (p: { clip_id: string; owner?: string }) => Promise<Result<{ job_id: string; state: string }>>
   /** Copies the draft into the workspace's styles, marked "sin revisar". */
   styleSaveDraft: (p: { style_id: string; owner?: string }) => Promise<Result<{ style_id: string; name: string; reviewed: boolean; location: string }>>
+  /** Phase 3 (3.4): render up to 5 s of the output exactly (real engine, current edits) without touching the draft. */
+  projectExact: (projectId: string, start: number, duration?: number) => Promise<Result<ExactView>>
   /** Phase 3 (3.2): the corrector editor. Every change is saved by the engine at once; base_rev detects a stale view. */
   editGet: (projectId: string) => Promise<Result<EditView>>
   editApply: (projectId: string, baseRev: number, ops: EditOp[]) => Promise<Result<EditView>>

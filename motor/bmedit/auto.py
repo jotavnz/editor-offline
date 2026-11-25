@@ -83,7 +83,8 @@ def _prog(cb, step, device=None):
 def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id: str, *, hook_text: str | None = None,
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
              model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
-             report: bool = True, progress=None, reuse: project.Project | None = None, hook_source: str | None = None) -> dict:
+             report: bool = True, progress=None, reuse: project.Project | None = None, hook_source: str | None = None,
+             exact=None) -> dict:
     t_all = time.perf_counter()
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
@@ -101,15 +102,19 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
     routes = perf.routes(mode, hw)
     # `reuse`: re-assemble an existing project (the person accepted or rejected proposals): same clip in raw/, the transcript
     # of work/words.json (no second transcription), accepted proposals applied as cuts, rejected ones kept as rejected.
+    if exact is not None and reuse is None:
+        raise ValueError("la vista exacta necesita un proyecto con borrador")
     prev_status = reuse.data["status"] if reuse is not None else None
     proj = reuse if reuse is not None else project.create_project(ws, owner_slug, slug, fmt, style.id, style.version, today=today)
     d = proj.data
     previous = copy.deepcopy(d) if reuse is not None else None
     prior_proposals = list(d.get("proposals", [])) if reuse is not None else []
-    d["status"] = "processing"
+    if exact is None:   # the exact view never changes the project on disk
+        d["status"] = "processing"
     d["routing"] = {"mode": mode, "label": perf.MODE_LABELS[mode], "tasks": routes,
                     "hardware": {"cpu": hw["cpu"], "ram_gb": hw["ram_gb"], "gpus": hw["gpus"], "encoders": hw["encoders"]}}
-    project.save(proj)
+    if exact is None:
+        project.save(proj)
     try:
         _prog(progress, "import")
         t = time.perf_counter()
@@ -338,6 +343,19 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         t = time.perf_counter()
         gpu_on = rt["device"] in ("gpu", "cpu+gpu")
         prev_draft = proj.work / "draft.prev.mp4"
+        if exact is not None:
+            t0 = max(0.0, min(float(exact[0]), max(0.0, out_dur - 0.2)))
+            span = max(0.2, min(float(exact[1]), 5.0, out_dur - t0))
+            ex_dir = proj.work / "exact"
+            ex_dir.mkdir(exist_ok=True)
+            with limits.slot("export"):
+                xinfo = render.render_draft(src_path, ex_dir, keep, zp, w, h, style.data["canvas"]["fps"], has_audio,
+                                            style.data["audio"]["lufs"], style.data["audio"]["true_peak"], ass_text, fonts,
+                                            gpu=gpu_on, fx=fx, out_name="exact.mp4", out_range=(t0, span))
+            d.clear()
+            d.update(previous)
+            return {"exact": str(ex_dir / "exact.mp4"), "start": round(t0, 3), "duration": round(span, 3),
+                    "encoder": xinfo["encoder"], "seconds": round(time.perf_counter() - t, 2)}
         if reuse is not None and (proj.work / "draft.mp4").is_file():
             os.replace(proj.work / "draft.mp4", prev_draft)
         with limits.slot("export"):
@@ -418,6 +436,10 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                 "timings": timings, "warnings": warnings, "keep": keep, "duration_in": dur, "duration_out": out_dur,
                 "mode": mode, "corrections_applied": applied, "sfx": len(sfx_plan["placements"])}
     except BaseException as e:
+        if exact is not None:          # nothing was written to the project: put the in-memory copy back and stop
+            d.clear()
+            d.update(previous)
+            raise
         if previous is not None:
             d.clear()
             d.update(previous)

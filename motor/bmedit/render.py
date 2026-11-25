@@ -245,7 +245,7 @@ def stage_fx_files(work: Path, fx: dict | None) -> None:
 
 
 def render_draft(src, work, keep, zooms, w, h, fps, has_audio, lufs, tp, ass_text=None, font_files=(),
-                 gpu=False, crf=18, out_name="draft.mp4", fx: dict | None = None) -> dict:
+                 gpu=False, crf=18, out_name="draft.mp4", fx: dict | None = None, out_range=None) -> dict:
     """Two-pass render. Returns timing/encoder info. Raises RuntimeError with the ffmpeg tail on failure."""
     import time
     work = Path(work)
@@ -271,9 +271,11 @@ def render_draft(src, work, keep, zooms, w, h, fps, has_audio, lufs, tp, ass_tex
     enc_name, enc = encoder_args(gpu, crf)
     out = out_name
 
+    trim = ["-ss", fnum(out_range[0]), "-t", fnum(out_range[1])] if out_range else []   # Phase 3 (3.4): exact view
+
     def run_encode(enc_args):
         return proc.run_ffmpeg_graph(["-y", "-loglevel", "error"], inputs, "graph.txt",
-                                     ["-map", "[vout]", "-map", "[aout]", *enc_args, "-pix_fmt", "yuv420p",
+                                     [*trim, "-map", "[vout]", "-map", "[aout]", *enc_args, "-pix_fmt", "yuv420p",
                                       "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out],
                                      cwd=str(work))
     r = run_encode(enc)

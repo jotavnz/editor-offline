@@ -31,3 +31,13 @@ describe('edit.apply schema (closed)', () => {
     expect(check(RENDERER_PARAMS['edit.apply'], { project_id: '../x', base_rev: 0, ops: [{ op: 'words.cut', from: 0, to: 0 }] }).ok).toBe(false)
   })
 })
+
+describe('project.exact schema (3.4)', () => {
+  it('accepts a start and up to 5 s; refuses negatives, longer views and extra keys', () => {
+    const v = RENDERER_PARAMS['project.exact']
+    expect(check(v, { project_id: UUID, start: 1.5 }).ok).toBe(true)
+    expect(check(v, { project_id: UUID, start: 0, duration: 5 }).ok).toBe(true)
+    for (const bad of [{ project_id: UUID, start: -1 }, { project_id: UUID, start: 0, duration: 6 }, { project_id: UUID, start: 0, path: 'C:/x' }, { project_id: UUID }])
+      expect(check(v, bad).ok).toBe(false)
+  })
+})

@@ -170,6 +170,12 @@ export class Controller {
         if (!ref) throw new EngineError('E_NOT_FOUND', 'No se pudo abrir la vista previa.')
         return { media_url: ref.media_url, duration: r['duration'], w: r['w'] ?? null, h: r['h'] ?? null, fps: r['fps'] ?? null, reused: r['reused'] === true, elapsed_s: r['elapsed_s'] }
       }
+      case 'project.exact': {
+        const r = (await e.request('project.exact', params, 300_000)) as Obj
+        const ref = await this.mediaRef(r['file'])
+        if (!ref) throw new EngineError('E_NOT_FOUND', 'No se pudo abrir la vista exacta.')
+        return { media_url: ref.media_url, start: r['start'], duration: r['duration'], elapsed_s: r['elapsed_s'] }
+      }
       case 'project.get':
         return this.projectView(await e.request('project.get', params))
       case 'workspace.open': {

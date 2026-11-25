@@ -123,6 +123,9 @@ SCHEMAS = {
                                status={"enum": ["proposed", "accepted", "rejected"]})}),
     "project.rerender": _obj(["project_id"], project_id=UUID),
     "project.proxy": _obj(["project_id"], project_id=UUID),
+    # Phase 3 (3.4): exact view: up to 5 s of the OUTPUT rendered by the real engine with the current edits
+    "project.exact": _obj(["project_id", "start"], project_id=UUID, start={"type": "number", "minimum": 0, "maximum": 100000},
+                          duration={"type": "number", "minimum": 0.2, "maximum": 5}),
     "project.hook": _obj(["project_id", "choice"], project_id=UUID, choice={"type": "integer", "minimum": 0, "maximum": 9}),
     "style.fromReference": _obj(["path"], path={"type": "string", "minLength": 1, "maxLength": 1024}, owner=SLUG),
     "style.saveDraft": _obj(["style_id"], style_id=SLUG, owner=SLUG),
@@ -184,6 +187,7 @@ class Server:
             "clip.check": (self.m_clip_check, True), "project.decide": (self.m_project_decide, False),
             "project.rerender": (self.m_project_rerender, False),
             "project.proxy": (self.m_project_proxy, True), "project.hook": (self.m_project_hook, False),
+            "project.exact": (self.m_project_exact, True),
             "style.fromReference": (self.m_style_from_reference, False), "style.saveDraft": (self.m_style_save_draft, False),
             "edit.get": (self.m_edit_get, False), "edit.apply": (self.m_edit_apply, False),
             "edit.undo": (self.m_edit_undo, False), "edit.redo": (self.m_edit_redo, False),
@@ -260,7 +264,7 @@ class Server:
             if len(self.threads) >= MAX_QUEUE:
                 self.in_flight.discard(rid)
                 return self.error(rid, "E_BUSY", "hay demasiadas operaciones pendientes")
-            if method in ("project.export", "project.proxy"):
+            if method in ("project.export", "project.proxy", "project.exact"):
                 with self.lock:
                     if params["project_id"] in self.busy_projects:
                         self.in_flight.discard(rid)
@@ -286,7 +290,7 @@ class Server:
         finally:
             with self.lock:
                 self.in_flight.discard(rid)
-                if method in ("project.export", "project.proxy"):
+                if method in ("project.export", "project.proxy", "project.exact"):
                     self.busy_projects.discard(params["project_id"])
 
     def shutdown(self):
@@ -852,6 +856,28 @@ class Server:
                 by_id[dec["id"]]["status"] = dec["status"]
             project.save(pr)
         return {"proposals": d.get("proposals", []), "needs_render": _needs_render(d)}
+
+    # ---- Phase 3 (3.4): exact view
+    def m_project_exact(self, p):
+        ws = self.need_ws()
+        pr = self.project_by_id(p["project_id"])
+        d = pr.data
+        if d["status"] not in ("draft", "reviewed", "exported"):
+            raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': espere a que termine")
+        if not d["sources"] or not pr.path(d["sources"][0]["path"]).is_file():
+            raise RpcError("E_NOT_FOUND", "falta el clip original en raw/")
+        from . import auto
+        style = styles.resolve_pack(d["style"]["pack"], ws, d["owner"]["slug"])
+        kw = {}
+        fake = os.environ.get("BMEDIT_IPC_FAKE_ASR") if self.dev else None
+        if fake in ("1", "proposals"):
+            kw["backend"] = _fake_asr_backend(proposals=(fake == "proposals"))
+        h = d.get("hook") or {}
+        r = auto.run_auto(None, ws, d["owner"]["slug"], d["slug"], d["format"], d["style"]["pack"], reuse=pr, report=False,
+                          hook_text=_hook_for_render(h), hook_source=h.get("source") if h.get("source") in ("manual", "chosen") else None,
+                          style=style, limits=self.limits, exact=(p["start"], p.get("duration", 5.0)), **kw)
+        return {"file": {"rel": self.rel(r["exact"]), "abs": r["exact"]}, "start": r["start"], "duration": r["duration"],
+                "encoder": r["encoder"], "elapsed_s": r["seconds"]}
 
     # ---- Phase 3 (3.1): the corrector editor (REQ-034, REQ-081)
     def _edit_target(self, p):

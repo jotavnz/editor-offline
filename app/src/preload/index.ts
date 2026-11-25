@@ -53,6 +53,7 @@ const api: BmeditApi = {
   exportProject: (projectId, options) => call('bm:project.export', { ...options, project_id: projectId }),
   styleFromReference: (p) => call('bm:style.fromReference', p),
   styleSaveDraft: (p) => call('bm:style.saveDraft', p),
+  projectExact: (projectId, start, duration) => call('bm:project.exact', duration === undefined ? { project_id: projectId, start } : { project_id: projectId, start, duration }),
   editGet: (projectId) => call('bm:edit.get', { project_id: projectId }),
   editApply: (projectId, baseRev, ops) => call('bm:edit.apply', { project_id: projectId, base_rev: baseRev, ops }),
   editUndo: (projectId) => call('bm:edit.undo', { project_id: projectId }),

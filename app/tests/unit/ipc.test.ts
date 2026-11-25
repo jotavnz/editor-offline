@@ -9,7 +9,7 @@ const start = { source: 'test_clip', owner: 'cliente-demo', name: 'prueba', styl
 describe('renderer -> main validation (closed objects)', () => {
   it('has exactly the concrete methods and no generic one', () => {
     expect(RENDERER_METHODS.sort()).toEqual(
-      ['clips.drop', 'clips.forget', 'clips.pick', 'edit.apply', 'edit.get', 'edit.redo', 'edit.undo', 'engine.status', 'job.cancel', 'job.startAuto', 'perf.table', 'project.hook', 'project.proxy', 'project.decide', 'project.export', 'project.get', 'project.list', 'project.rerender', 'report.path', 'settings.get', 'settings.set', 'style.fromReference', 'style.saveDraft', 'styles.list', 'system.info', 'ui.get', 'ui.set', 'workspace.add', 'workspace.list', 'workspace.open', 'workspace.pickRoot', 'workspace.remove', 'workspace.rename'].sort()
+      ['clips.drop', 'clips.forget', 'clips.pick', 'edit.apply', 'edit.get', 'edit.redo', 'edit.undo', 'engine.status', 'job.cancel', 'job.startAuto', 'perf.table', 'project.hook', 'project.proxy', 'project.decide', 'project.exact', 'project.export', 'project.get', 'project.list', 'project.rerender', 'report.path', 'settings.get', 'settings.set', 'style.fromReference', 'style.saveDraft', 'styles.list', 'system.info', 'ui.get', 'ui.set', 'workspace.add', 'workspace.list', 'workspace.open', 'workspace.pickRoot', 'workspace.remove', 'workspace.rename'].sort()
     )
   })
 

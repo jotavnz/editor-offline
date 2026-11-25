@@ -3,11 +3,11 @@
 // word without moving its times, I/O mark a stretch on the preview and "Cortar tramo" removes the words inside it. Every change is
 // saved by the engine at once (atomic); the draft is rebuilt on request.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type { EditOp, EditView, EditWord, ProjectView, ProposalStatus, ProxyView } from '../../shared/ipc'
+import type { EditOp, EditView, EditWord, ExactView, ProjectView, ProposalStatus, ProxyView } from '../../shared/ipc'
 import { Notice } from '../components/Notice'
 import { CutsPanel, FixesPanel, SoundsPanel } from './EditorPanels'
 import { PreviewPlayer } from '../components/PreviewPlayer'
-import { vclock as clock } from '../lib/timeline'
+import { VirtualTimeline, vclock as clock } from '../lib/timeline'
 import { wordsInRange, wordClass, WORD_STATE_LABEL } from '../lib/editor'
 
 type Err = { code: string; message: string } | null
@@ -29,6 +29,8 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
   const [mark, setMark] = useState<{ in: number | null; out: number | null }>({ in: null, out: null })
   const [saved, setSaved] = useState<string>('Sin cambios')
   const [tab, setTab] = useState<Tab>('word')
+  const [exact, setExact] = useState<ExactView | null>(null)
+  const [exactBusy, setExactBusy] = useState(false)
 
   const load = useCallback(async () => {
     const [g, e] = await Promise.all([window.bmedit.projectGet(p.projectId), window.bmedit.editGet(p.projectId)])
@@ -162,6 +164,19 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
     setSaved('Guardado automáticamente')
   }
 
+  // 3.4: render 5 s of the OUTPUT from where the preview is, with the real engine and the current edits (the draft is not touched)
+  const seeExact = async () => {
+    if (!view) return
+    const at = new VirtualTimeline(view.keep).toVirtual(now)
+    setExactBusy(true)
+    setExact(null)
+    const r = await window.bmedit.projectExact(p.projectId, Math.max(0, at), 5)
+    setExactBusy(false)
+    if (!r.ok) return setError(r.error)
+    setError(null)
+    setExact(r.value)
+  }
+
   const rerender = async () => {
     if (!project) return
     setBusy(true)
@@ -291,7 +306,24 @@ export function EditorScreen(p: { projectId: string; tick: number; onRerendered:
             <span className="faint">
               <kbd>I</kbd> <kbd>O</kbd> marcan entrada y salida
             </span>
+            <button type="button" className="btn sm" disabled={exactBusy || !editable} aria-busy={exactBusy || undefined} onClick={() => void seeExact()} data-testid="see-exact">
+              {exactBusy ? 'Renderizando 5 s…' : 'Ver exacto (5 s)'}
+            </button>
           </div>
+          {exact ? (
+            <div className="exact card" data-testid="exact-panel">
+              <div className="row2">
+                <b>
+                  Vista exacta · <span className="mono">{clock(exact.start)}–{clock(exact.start + exact.duration)}</span>
+                </b>
+                <button type="button" className="btn ghost sm" onClick={() => setExact(null)} data-testid="exact-close">
+                  Cerrar
+                </button>
+              </div>
+              <video className="player" controls autoPlay playsInline src={exact.media_url} aria-label="Vista exacta de 5 segundos" data-testid="exact-video" />
+              <div className="note">Renderizada por el motor con tus cambios en {exact.elapsed_s.toFixed(1)} s. El borrador no cambió.</div>
+            </div>
+          ) : null}
         </section>
         <aside className="ed-side" aria-label="Inspector">
           <div className="tabs" role="tablist" aria-label="Paneles del inspector">

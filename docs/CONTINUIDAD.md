@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.4 (vista exacta)
+
+**3.4 HECHA**: «Ver exacto (5 s)» en el Editor renderiza con el motor real y las ediciones actuales solo ese tramo, sin tocar el borrador. Evidencia `docs/evidencia-3/3-4-vista-exacta.png`. **Siguiente:** 3.5 (exportar OpenTimelineIO).
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.3 (paneles del editor)
 
 **3.3 HECHA**: pestañas Cortes, Sonidos y Arreglos en el inspector del Editor; recuperar un corte automático (también silencios), quitar, recuperar o mover un sonido, apagar un arreglo en este clip; todo con deshacer y aplicado al rearmar. Evidencia `docs/evidencia-3/3-3-*.png`. **Siguiente:** 3.4 (vista exacta de 5 s).
