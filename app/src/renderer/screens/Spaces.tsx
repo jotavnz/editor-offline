@@ -80,7 +80,8 @@ export function SpacesScreen(p: {
       {cards.length === 0 && !p.error ? (
         <div className="stub">
           <Notice tone="warn" title="No hay espacios de trabajo configurados" actions={retry}>
-            Agrega uno con el lanzador «Editar automatico.bat» y vuelve a intentarlo.
+            Agregar una carpeta desde la app llega en la Fase 3. Por ahora se registra en
+            %LOCALAPPDATA%\bmedit\workspaces.json (o con «Editar automatico.bat» en la copia de desarrollo); luego pulsa Reintentar.
           </Notice>
         </div>
       ) : (

@@ -67,6 +67,9 @@ describe('SpacesScreen (picker)', () => {
   it('explains an empty list (no workspaces configured) and an engine error, without inline styles', () => {
     const empty = renderToStaticMarkup(<SpacesScreen {...base} workspaces={[]} />)
     expect(empty).toContain('No hay espacios de trabajo configurados')
+    // First run of the installed app: there is no launcher in the install and no add-folder button yet (Phase 3).
+    expect(empty).toContain('workspaces.json')
+    expect(empty).toContain('Fase 3')
     const err = renderToStaticMarkup(<SpacesScreen {...base} workspaces={[]} error={{ code: 'E_ENGINE_DOWN', message: 'x' }} />)
     expect(err).toContain('El motor todavía no responde')
     expect(err).toContain('Reintentar')
