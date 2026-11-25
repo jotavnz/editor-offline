@@ -2,7 +2,7 @@
 
 Offline desktop editor for short vertical video. Automatic-first: give it the footage and it cuts silences, fillers and retakes, picks a hook, places word-by-word captions with keyword highlights and SFX, corrects light/colour/audio only where measured, and exports to `final/` after human review. Applies Barketing Media's style packs; serves the agency workspace (turquoise) and the FCB Group office workspace (amber: Caché, Zimaxx), kept separate.
 
-Status 2026-11-24: Phase 1 first milestone in `motor/` (engine `bmedit auto`: transcription, cuts, captions, hook text, single-graph render, export) with 60 unittest tests. See `motor/ENTORNO.md` and `motor/ORIGEN.md`. Local git only, no remote.
+Status 2026-11-25: Phase 1 engine (`motor/`) and Phase 2.0-2.6 app (`app/`, Electron) built and tested locally; 2.7 (Windows installer) pending. Private remote `jotavnz/editor-offline`. **Before resuming work, read the shared log [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md)** (who is on what, last verified test run).
 
 Docs (Spanish):
 - `docs/vision.md` — what it does, a day of use, styles, sounds, quality, performance, screens
