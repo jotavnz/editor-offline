@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BmEvent, EngineStatus, JobSummary, OpenedWorkspace, ProjectView, StyleItem, SystemInfo, WorkspaceItem } from '../shared/ipc'
+import { isReferenceResult, type BmEvent, type EngineStatus, type JobSummary, type OpenedWorkspace, type ProjectView, type StyleItem, type SystemInfo, type WorkspaceItem } from '../shared/ipc'
 
 // Debug panel for task 2.1 (NOT the final UI): proves the pipe renderer -> main -> engine -> events -> renderer.
 // Strings come from the engine (labels) or are static; everything is rendered as React text nodes, never as HTML.
@@ -42,8 +42,10 @@ export function DebugPanel() {
       if (e.type === 'progress') {
         setJob({ kind: 'running', job: e.job, step: e.step, label: e.label, pct: e.pct, ...(e.device ? { device: e.device } : {}) })
       } else if (e.type === 'job.done') {
-        setJob({ kind: 'done', job: e.job, result: e.result })
-        void window.bmedit.projectGet(e.result.project_id).then((r) => (r.ok ? setProject(r.value) : fail(r.error)))
+        const res = e.result
+        if (isReferenceResult(res)) return
+        setJob({ kind: 'done', job: e.job, result: res })
+        void window.bmedit.projectGet(res.project_id).then((r) => (r.ok ? setProject(r.value) : fail(r.error)))
       } else if (e.type === 'job.cancelled') {
         setJob({ kind: 'cancelled', job: e.job })
       } else {
@@ -193,17 +195,12 @@ export function DebugPanel() {
         <div data-testid="job-status" data-state={job.kind}>
           {job.kind === 'running' ? (
             <>
-              <div
-                className="bar"
-                role="progressbar"
+              <progress
                 aria-label="Progreso de la pasada automatica"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={job.pct}
+                max={100}
+                value={job.pct}
                 data-testid="job-progress"
-              >
-                <div className="bar-fill" style={{ width: `${job.pct}%` }} />
-              </div>
+              />
               <p data-testid="job-step" data-step={job.step}>
                 {job.label} · {job.pct}%{job.device ? ` · ${job.device}` : ''}
               </p>

@@ -9,6 +9,7 @@ const api: BmeditApi = {
   ping: () => ipcRenderer.invoke('bm:ping'),
   engineStatus: () => call('bm:engine.status', {}),
   systemInfo: () => call('bm:system.info', {}),
+  perfTable: (mode) => call('bm:perf.table', { mode }),
   settingsGet: () => call('bm:settings.get', {}),
   settingsSet: (p) => call('bm:settings.set', p),
   workspacesList: () => call('bm:workspace.list', {}),
@@ -39,11 +40,15 @@ const api: BmeditApi = {
   startAuto: (p) => call('bm:job.startAuto', p),
   decideProposals: (projectId, decisions) => call('bm:project.decide', { project_id: projectId, decisions }),
   rerenderProject: (projectId) => call('bm:project.rerender', { project_id: projectId }),
+  projectProxy: (projectId) => call('bm:project.proxy', { project_id: projectId }),
+  chooseHook: (projectId, choice) => call('bm:project.hook', { project_id: projectId, choice }),
   cancelJob: (jobId) => call('bm:job.cancel', { job_id: jobId }),
   projectsList: () => call('bm:project.list', {}),
   projectGet: (projectId) => call('bm:project.get', { project_id: projectId }),
   reportPath: (projectId) => call('bm:report.path', { project_id: projectId }),
-  exportProject: (projectId) => call('bm:project.export', { project_id: projectId }),
+  exportProject: (projectId, options) => call('bm:project.export', { ...options, project_id: projectId }),
+  styleFromReference: (p) => call('bm:style.fromReference', p),
+  styleSaveDraft: (p) => call('bm:style.saveDraft', p),
   onEvent: (cb) => {
     const listener = (_e: unknown, payload: BmEvent): void => cb(payload)
     ipcRenderer.on('bm:event', listener)

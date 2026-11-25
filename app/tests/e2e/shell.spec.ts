@@ -97,7 +97,7 @@ test('renderer has no Node, no ipcRenderer, only the concrete typed API', async 
   expect(r).toEqual({
     require: 'undefined',
     process: 'undefined',
-    keys: ['cancelJob', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'pickClips', 'ping', 'projectGet', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'],
+    keys: ['cancelJob', 'chooseHook', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'perfTable', 'pickClips', 'ping', 'projectGet', 'projectProxy', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'styleFromReference', 'styleSaveDraft', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'],
     ipc: 'undefined'
   })
 })

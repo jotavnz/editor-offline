@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ProjectView, ProposalItem } from '../../shared/ipc'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ProjectView, ProposalItem, ProxyView } from '../../shared/ipc'
+import { PreviewPlayer } from '../components/PreviewPlayer'
+import { previewKeep, VirtualTimeline } from '../lib/timeline'
 import { Notice } from '../components/Notice'
 import { Stepper } from '../components/Stepper'
 import { deviceLabel } from '../lib/jobs'
@@ -15,16 +17,37 @@ export function ReviewView(p: {
   busy: boolean
   error: Err
   onDecide: (id: string, status: ProposalItem['status']) => void
+  onHook?: (choice: number) => void
   onRerender: () => void
 }) {
   const v = p.project
   const player = useRef<HTMLVideoElement>(null)
+  const [preview, setPreview] = useState(false)
+  const [proxy, setProxy] = useState<ProxyView | null>(null)
+  const [proxyError, setProxyError] = useState<Err>(null)
+  const [seekTo, setSeekTo] = useState<{ t: number; nonce: number } | null>(null)
+  const duration = proxy?.duration ?? v.duration_in ?? 0
+  const timeline = useMemo(() => new VirtualTimeline(v.keep), [v.keep])
+  const spans = useMemo(() => previewKeep(v.keep, v.proposals, duration), [v.keep, v.proposals, duration])
+  useEffect(() => {
+    if (!preview || proxy) return
+    let active = true
+    setProxyError(null)
+    void window.bmedit.projectProxy(v.project_id).then((r) => {
+      if (active) {
+        if (r.ok) setProxy(r.value)
+        else setProxyError(r.error)
+      }
+    })
+    return () => { active = false }
+  }, [v.project_id, preview, proxy])
   const sum = summarize(v.decisions)
   const verd = verdict(v.checks)
   const exportable = v.status === 'draft' || v.status === 'reviewed'
   const seek = (t: number) => {
     const el = player.current
-    if (el) el.currentTime = t
+    if (preview) setSeekTo((previous) => ({ t: timeline.toSource(t), nonce: (previous?.nonce ?? 0) + 1 }))
+    else if (el) el.currentTime = t
   }
   const device = v.routing?.devices?.['export'] ?? v.routing?.devices?.['transcribe'] ?? null
 
@@ -93,10 +116,20 @@ export function ReviewView(p: {
           <div className="rev">
             <div>
               <div className="card">
-                <h2 className="sh pad-h">Borrador</h2>
+                <div className="preview-heading pad-h">
+                  <h2 className="sh">{preview ? 'Vista previa de cortes' : 'Borrador'}</h2>
+                  <button type="button" className="btn sm" aria-pressed={preview} onClick={() => setPreview(!preview)} data-testid="preview-toggle">
+                    {preview ? 'Ver borrador renderizado' : 'Vista previa de cortes'}
+                  </button>
+                </div>
+                {preview ? proxy ? (
+                  <PreviewPlayer proxyUrl={proxy.media_url} draftUrl={v.draft.media_url} keep={spans} draftKeep={v.keep} sourceDuration={duration} fps={proxy.fps ?? 30} label="Vista previa de cortes" seek={seekTo} />
+                ) : proxyError ? (
+                  <Notice tone="warn" title="Vista previa no disponible">{proxyError.message}</Notice>
+                ) : <div className="loading" role="status">Preparando el video de vista previa…</div> : (
                 <div className="playerbox">
                   <video ref={player} className="player" controls preload="metadata" playsInline src={v.draft.media_url} poster={v.poster_url ?? undefined} aria-label="Borrador del video" data-testid="draft-player" />
-                </div>
+                </div>)}
               </div>
 
               <div className="card spaced">
@@ -186,6 +219,19 @@ export function ReviewView(p: {
                 ) : null}
               </div>
 
+              {v.hook_on_screen && v.hook?.candidates.length ? (
+                <section className="card cardp spaced" aria-label="Ganchos propuestos">
+                  <h2 className="sh">Gancho de apertura</h2>
+                  <div className="hook-list">
+                    {v.hook.candidates.slice(0, 3).map((candidate, i) => (
+                      <button className="btn" type="button" key={i} data-testid="hook-choice" aria-pressed={candidate.text === v.hook?.text}
+                        disabled={p.busy || (!exportable && v.status !== 'exported')} onClick={() => p.onHook?.(i)}>
+                        <b>{candidate.text}</b>{candidate.reason ? <small>{candidate.reason}</small> : null}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
               <div className="card spaced">
                 <h2 className="sh pad-h">Lo que hizo el programa</h2>
                 <ul className="decisions" data-testid="summary">
@@ -197,7 +243,7 @@ export function ReviewView(p: {
                   </li>
                   {v.hook?.text ? (
                     <li>
-                      <b>Gancho</b> {v.hook.source === 'manual' ? 'escrito por ti' : 'elegido por el programa'}: <span data-testid="hook-text">{v.hook.text}</span>
+                      <b>Gancho</b> {v.hook.source === 'manual' ? 'escrito por ti' : v.hook.source === 'chosen' ? 'elegido por ti' : 'elegido por el programa'}: <span data-testid="hook-text">{v.hook.text}</span>
                     </li>
                   ) : null}
                   <li>
@@ -268,6 +314,15 @@ export function ReviewScreen(p: { projectId: string; tick: number; onRerendered:
     else setError(r.error)
     setBusy(false)
   }
+  const chooseHook = async (choice: number) => {
+    if (!view) return
+    setBusy(true)
+    setError(null)
+    const r = await window.bmedit.chooseHook(view.project_id, choice)
+    if (r.ok) setView((cur) => cur && cur.hook ? { ...cur, hook: { ...cur.hook, ...r.value.hook }, needs_render: r.value.needs_render } : cur)
+    else setError(r.error)
+    setBusy(false)
+  }
   const rerender = async () => {
     if (!view) return
     setBusy(true)
@@ -296,5 +351,5 @@ export function ReviewScreen(p: { projectId: string; tick: number; onRerendered:
         )}
       </div>
     )
-  return <ReviewView project={view} busy={busy} error={error} onDecide={(id, s) => void decide(id, s)} onRerender={() => void rerender()} />
+  return <ReviewView project={view} busy={busy} error={error} onDecide={(id, s) => void decide(id, s)} onHook={(choice) => void chooseHook(choice)} onRerender={() => void rerender()} />
 }

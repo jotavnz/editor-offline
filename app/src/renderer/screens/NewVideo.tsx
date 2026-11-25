@@ -21,6 +21,11 @@ const FORMAT_HINT: Record<string, string> = {
   hablado: 'Persona frente a cámara'
 }
 
+/** Reference drafts must be reviewed before they can be used for a new video. */
+export function usableStyles(styles: StyleItem[]): StyleItem[] {
+  return styles.filter((s) => s.reviewed !== false)
+}
+
 function Phone() {
   return (
     <svg viewBox="0 0 60 70" aria-hidden="true" focusable="false">
@@ -71,12 +76,14 @@ export function NewVideoScreen(p: {
     let alive = true
     setStyles(null)
     setStylesError(null)
+    setStyleId('')
+    setFormat('')
     void window.bmedit.stylesList(owner).then((r) => {
       if (!alive) return
       if (!r.ok) return setStylesError(r.error), setStyles([])
-      setStyles(r.value.styles)
-      const first = r.value.styles[0]
-      setStyleId((cur) => (r.value.styles.some((s) => s.style_id === cur) ? cur : (first?.style_id ?? '')))
+      const available = usableStyles(r.value.styles)
+      setStyles(available)
+      setStyleId(available[0]?.style_id ?? '')
     })
     return () => {
       alive = false
@@ -116,10 +123,10 @@ export function NewVideoScreen(p: {
     if (clips.length === 0) return 'Falta al menos un clip.'
     if (nameProblem(name)) return 'Falta el nombre del video.'
     if (!owner) return `Falta elegir ${ownerWord === 'Marca' ? 'la marca' : 'el cliente'}.`
-    if (!styleId || !format) return 'Falta elegir el estilo y el formato.'
+    if (!style || !style.formats.some((f) => f.format === format)) return 'Falta elegir el estilo y el formato.'
     if (noModel) return 'Falta el modelo de transcripción en esta PC.'
     return null
-  }, [clips.length, name, owner, ownerWord, styleId, format, noModel])
+  }, [clips.length, name, owner, ownerWord, style, format, noModel])
 
   const start = async () => {
     setTouched(true)
@@ -245,7 +252,7 @@ export function NewVideoScreen(p: {
         <section aria-label={`${ownerWord} y nombre`} className="twocol" data-testid="wpane-name">
           <div>
             <label htmlFor="owner">{ownerWord}</label>
-            <select id="owner" value={owner} onChange={(e) => setOwner(e.target.value)} data-testid="owner-select">
+            <select id="owner" value={owner} onChange={(e) => { setStyles(null); setStyleId(''); setFormat(''); setOwner(e.target.value) }} data-testid="owner-select">
               {p.workspace.owners.length === 0 ? <option value="">Sin {ownerWord === 'Marca' ? 'marcas' : 'clientes'}</option> : null}
               {p.workspace.owners.map((o) => (
                 <option key={o} value={o}>
@@ -305,12 +312,14 @@ export function NewVideoScreen(p: {
             <div>
               <label htmlFor="style">Estilo</label>
               <select id="style" value={styleId} onChange={(e) => setStyleId(e.target.value)} data-testid="style-select">
+                {!styles?.length ? <option value="">{styles === null ? 'Cargando estilos…' : 'Sin estilos disponibles'}</option> : null}
                 {(styles ?? []).map((s) => (
                   <option key={s.style_id} value={s.style_id}>
                     {s.name}
                   </option>
                 ))}
               </select>
+              {styles?.length === 0 && !stylesError ? <div className="note">Los borradores sin revisar aparecen en Estilos y aún no se pueden usar para editar.</div> : null}
             </div>
             <div>
               <label htmlFor="mode">Rendimiento</label>

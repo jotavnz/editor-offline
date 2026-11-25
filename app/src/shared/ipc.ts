@@ -19,11 +19,15 @@ export const PROPOSAL_STATUS = ['proposed', 'accepted', 'rejected'] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUS)[number]
 
 // ---------------------------------------------------------------- (1) renderer -> main
+const exportFps: V<24 | 30> = (x, p) => x === 24 ? 24 : lit(30)(x, p)
+const qualityOptions = { upscale: opt(bool), interpolate: opt(bool) }
+
 export const RENDERER_PARAMS = {
   'engine.status': obj({}),
   'system.info': obj({}),
   'settings.get': obj({}),
-  'settings.set': obj({ performance_mode: opt(oneOf(MODES)), parallel_videos: opt(int({ min: 1, max: 3 })) }),
+  'perf.table': obj({ mode: oneOf(MODES) }),
+  'settings.set': obj({ ...qualityOptions, performance_mode: opt(oneOf(MODES)), parallel_videos: opt(int({ min: 1, max: 3 })) }),
   'workspace.list': obj({}),
   'workspace.open': obj({ workspace_id: slug }),
   // Local UI settings (answered by the main process, never by the engine): remember the last workspace.
@@ -59,9 +63,16 @@ export const RENDERER_PARAMS = {
     decisions: arr(obj({ id: str({ pattern: /^p[0-9]{1,6}$/ }), status: oneOf(PROPOSAL_STATUS) }), 200)
   }),
   'project.rerender': obj({ project_id: projectId }),
+  // Task 2.4: the 540p proxy for the review preview (built once by the engine) and choosing one of the 3 hook candidates.
+  'project.proxy': obj({ project_id: projectId }),
+  'project.hook': obj({ project_id: projectId, choice: int({ min: 0, max: 9 }) }),
   // S-3: NO approval flag. The approval is a native confirmation shown by the main process (Controller.confirmExport); a renderer that
   // sends `approve` (true or not) is refused by the closed schema.
-  'project.export': obj({ project_id: projectId })
+  'project.export': obj({ project_id: projectId, profile: opt(oneOf(['draft', 'final'])), resolution: opt(oneOf(['source', '720'])), fps: opt(exportFps) }),
+  // Style from a reference (R5 / ADR-011): the reference is a clip staged like any other (native dialog -> clip_id); the draft is
+  // saved into the workspace only when the person asks (style.saveDraft), marked "sin revisar".
+  'style.fromReference': obj({ clip_id: str({ pattern: CLIP_ID }), owner: opt(slug) }),
+  'style.saveDraft': obj({ style_id: slug, owner: opt(slug) })
 } as const
 export type RendererMethod = keyof typeof RENDERER_PARAMS
 export type RendererParams<M extends RendererMethod> = ReturnType<(typeof RENDERER_PARAMS)[M]>
@@ -71,7 +82,7 @@ export const RENDERER_METHODS = Object.keys(RENDERER_PARAMS) as RendererMethod[]
 const lenient = { strict: false }
 const file = obj({ rel: text(500), abs: text(1000) }, lenient)
 const check = obj({ check: text(80), status: oneOf(['ok', 'warn', 'fail']), detail: opt(text(500)) }, lenient)
-const settings = obj({ performance_mode: oneOf(MODES), parallel_videos: int({ min: 1, max: 3 }) }, lenient)
+const settings = obj({ ...qualityOptions, performance_mode: oneOf(MODES), parallel_videos: int({ min: 1, max: 3 }) }, lenient)
 const modes = arr(obj({ id: oneOf(MODES), label: text(60) }, lenient), 8)
 const proposal = obj(
   { id: text(20), kind: opt(nullable(text(40))), start: num, end: num, reason: text(200), confidence: num, status: oneOf(PROPOSAL_STATUS) },
@@ -82,6 +93,13 @@ const decision = obj(
   { stage: text(20), kind: opt(nullable(text(40))), start: opt(num), end: opt(num), reason: opt(text(300)), confidence: opt(num), status: text(20) },
   lenient
 )
+const hookCandidate = obj({ text: text(300), score: num, reason: opt(nullable(text(300))), start: opt(num), end: opt(num) }, lenient)
+// Older projects can contain placeholder entries. Match project.hook's index in the list of candidates with text.
+const hookCandidates: V<Array<ReturnType<typeof hookCandidate>>> = (raw, path) =>
+  arr(anyJson, 10)(raw, path)
+    .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null && typeof (value as { text?: unknown }).text === 'string')
+    .map((value, index) => hookCandidate(value, `${path}[${index}]`))
+const hookObj = obj({ source: opt(nullable(text(20))), text: opt(nullable(text(300))), candidates: opt(hookCandidates) }, lenient)
 const route = obj({ task: text(40), mode: text(20), wanted: text(20), device: text(20), backend: text(60), note: text(400) }, lenient)
 
 export const ENGINE_RESULT = {
@@ -105,6 +123,10 @@ export const ENGINE_RESULT = {
     },
     lenient
   ),
+  'perf.table': obj({
+    rows: arr(obj({ task: text(80), label: text(100), device: text(80), backend: text(100), note: text(500), measured: nullable(text(200)), measured_rtf: opt(nullable(num)) }, lenient), 64),
+    quality: obj({ upscale: bool, interpolate: bool, gpu: nullable(text(200)), estimate_upscale_s: num, estimate_interpolate_s: num, estimate_both_s: num })
+  }, lenient),
   'settings.get': obj({ settings, modes }, lenient),
   'settings.set': obj({ settings, modes }, lenient),
   'workspace.list': obj({ workspaces: arr(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient), 100) }, lenient),
@@ -118,6 +140,8 @@ export const ENGINE_RESULT = {
             name: text(80),
             version: text(40),
             scope: text(40),
+            origin: opt(oneOf(['app', 'workspace'])),
+            reviewed: opt(bool),
             formats: arr(obj({ format: slug, label: text(80) }, lenient), 50)
           },
           lenient
@@ -156,7 +180,9 @@ export const ENGINE_RESULT = {
       checks: arr(check, 100),
       warnings: arr(text(500), 200),
       timings: rec(anyJson, 64),
-      hook: opt(nullable(obj({ source: opt(nullable(text(20))), text: opt(nullable(text(300))) }, lenient))),
+      hook: opt(nullable(hookObj)),
+      hook_on_screen: opt(bool),
+      sources: opt(arr(obj({ id: opt(text(40)), duration: opt(nullable(num)), w: opt(nullable(int())), h: opt(nullable(int())), fps: opt(nullable(num)), has_audio: opt(nullable(bool)) }, lenient), 20)),
       decisions: opt(arr(decision, 500)),
       duration_in: opt(nullable(num)),
       duration_out: opt(nullable(num)),
@@ -164,10 +190,15 @@ export const ENGINE_RESULT = {
       contact_sheet: opt(arr(obj({ t: num, file }, lenient), 60)),
       needs_render: opt(bool),
       fallbacks: opt(arr(text(200), 20)),
-      files: obj({ draft: nullable(file), report: nullable(file), final: nullable(file), poster: opt(nullable(file)) }, lenient)
+      files: obj({ draft: nullable(file), report: nullable(file), final: nullable(file), poster: opt(nullable(file)), proxy: opt(nullable(file)) }, lenient)
     },
     lenient
   ),
+  'project.proxy': obj(
+    { proxy: file, duration: num, w: nullable(int()), h: nullable(int()), fps: nullable(num), reused: bool, elapsed_s: num, keep: arr(anyJson, 5000) },
+    lenient
+  ),
+  'project.hook': obj({ hook: hookObj, needs_render: bool }, lenient),
   'clip.check': obj(
     { name: text(200), size_bytes: num, duration: num, w: nullable(int()), h: nullable(int()), fps: opt(nullable(num)), has_audio: bool },
     lenient
@@ -175,7 +206,9 @@ export const ENGINE_RESULT = {
   'project.decide': obj({ proposals: arr(proposal, 500), needs_render: bool }, lenient),
   'project.rerender': obj({ job_id: str({ pattern: JOB_ID }), state: oneOf(['queued', 'running']) }, lenient),
   'report.path': file,
-  'project.export': obj({ final: file, package: file }, lenient)
+  'project.export': obj({ final: file, package: file }, lenient),
+  'style.fromReference': obj({ job_id: str({ pattern: JOB_ID }), state: oneOf(['queued', 'running']) }, lenient),
+  'style.saveDraft': obj({ style_id: slug, name: text(80), reviewed: bool, location: text(300) }, lenient)
 } as const
 
 // ---------------------------------------------------------------- (3) engine events
@@ -196,13 +229,21 @@ const summary = obj(
   },
   lenient
 )
+/** job.done of a style-from-reference job: the draft's id, where it was written (workspace-relative) and every field with its confidence. */
+const refField = obj({ path: text(120), value: anyJson, confidence: text(20), score: num, evidence: text(300) }, lenient)
+const refResult = obj(
+  { kind: lit('reference'), style_id: slug, draft_dir: text(300), fields: arr(refField, 200), warnings: arr(text(300), 50), elapsed_s: opt(nullable(num)) },
+  lenient
+)
+const jobResult: V<Out<typeof summary> | Out<typeof refResult>> = (x, p) =>
+  typeof x === 'object' && x !== null && (x as { kind?: unknown }).kind === 'reference' ? refResult(x, p) : summary(x, p)
 const errorObj = obj({ code: text(40), message: text(500) })
 export const ENGINE_EVENT = {
   progress: obj(
     { event: lit('progress'), job: str({ pattern: JOB_ID }), step: text(40), label: text(80), pct: int({ min: 0, max: 100 }), elapsed_s: num, device: opt(text(20)) },
     lenient
   ),
-  'job.done': obj({ event: lit('job.done'), job: str({ pattern: JOB_ID }), result: summary }, lenient),
+  'job.done': obj({ event: lit('job.done'), job: str({ pattern: JOB_ID }), result: jobResult }, lenient),
   'job.error': obj({ event: lit('job.error'), job: str({ pattern: JOB_ID }), error: errorObj }, lenient),
   'job.cancelled': obj({ event: lit('job.cancelled'), job: str({ pattern: JOB_ID }) }, lenient)
 } as const
@@ -220,6 +261,9 @@ export interface EngineStatus {
 }
 export type Out<T> = T extends V<infer U> ? U : never
 export type JobSummary = Out<typeof summary>
+export type ReferenceResult = Out<typeof refResult>
+export type ReferenceField = Out<typeof refField>
+export const isReferenceResult = (r: JobSummary | ReferenceResult): r is ReferenceResult => (r as { kind?: unknown }).kind === 'reference'
 export type SystemInfo = Out<(typeof ENGINE_RESULT)['system.info']>
 export type SettingsView = Out<(typeof ENGINE_RESULT)['settings.get']>
 export type WorkspaceItem = Out<(typeof ENGINE_RESULT)['workspace.list']>['workspaces'][number]
@@ -231,6 +275,20 @@ export type CheckItem = Out<typeof check>
 export type ProposalItem = Out<typeof proposal>
 export type DecisionItem = Out<typeof decision>
 export type CutItem = Out<typeof cutItem>
+export type HookCandidate = Out<typeof hookCandidate>
+export interface Span {
+  start: number
+  end: number
+}
+export interface ProxyView {
+  media_url: string
+  duration: number
+  w: number | null
+  h: number | null
+  fps: number | null
+  reused: boolean
+  elapsed_s: number
+}
 
 /** A clip the person chose, accepted by the engine's allow-list. `clip_id` is opaque; the path never leaves main. */
 export interface ClipView {
@@ -281,7 +339,11 @@ export interface ProjectView {
   needs_render: boolean
   fallbacks: string[]
   routing: { mode: string | null; label: string | null; devices: Record<string, string | null> } | null
-  hook: { source: string | null; text: string | null } | null
+  hook: { source: string | null; text: string | null; candidates: HookCandidate[] } | null
+  hook_on_screen: boolean
+  /** What the draft keeps (source time), from the engine. */
+  keep: Span[]
+  source: { duration: number | null; fps: number | null; w: number | null; h: number | null } | null
   decisions: DecisionItem[]
   proposals: ProposalItem[]
   cuts: CutItem[]
@@ -297,16 +359,20 @@ export interface OpenedWorkspace {
 export type BmEvent =
   | { type: 'engine'; status: EngineStatus }
   | { type: 'progress'; job: string; step: string; label: string; pct: number; elapsed_s: number; device?: string }
-  | { type: 'job.done'; job: string; result: JobSummary }
+  | { type: 'job.done'; job: string; result: JobSummary | ReferenceResult }
   | { type: 'job.error'; job: string; error: { code: string; message: string } }
   | { type: 'job.cancelled'; job: string }
+
+export type ExportOptions = Omit<RendererParams<'project.export'>, 'project_id'>
+export type PerformanceTable = Out<(typeof ENGINE_RESULT)['perf.table']>
 
 export interface BmeditApi {
   ping: () => Promise<{ pong: true; appVersion: string }>
   engineStatus: () => Promise<Result<EngineStatus>>
   systemInfo: () => Promise<Result<SystemInfo>>
   settingsGet: () => Promise<Result<SettingsView>>
-  settingsSet: (p: { performance_mode?: Mode; parallel_videos?: number }) => Promise<Result<SettingsView>>
+  perfTable: (mode: Mode) => Promise<Result<PerformanceTable>>
+  settingsSet: (p: RendererParams<'settings.set'>) => Promise<Result<SettingsView>>
   workspacesList: () => Promise<Result<{ workspaces: WorkspaceItem[] }>>
   workspaceOpen: (workspaceId: string) => Promise<Result<OpenedWorkspace>>
   uiGet: () => Promise<Result<UiSettings>>
@@ -321,12 +387,20 @@ export interface BmeditApi {
   startAuto: (p: { clip_id: string; owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode }) => Promise<Result<{ job_id: string; state: string }>>
   decideProposals: (projectId: string, decisions: Array<{ id: string; status: ProposalStatus }>) => Promise<Result<{ proposals: ProposalItem[]; needs_render: boolean }>>
   rerenderProject: (projectId: string) => Promise<Result<{ job_id: string; state: string }>>
+  /** The 540p proxy of the source for the review preview (the engine builds it once). */
+  projectProxy: (projectId: string) => Promise<Result<ProxyView>>
+  /** Choose one of the hook candidates (index); the draft changes on the next re-render. */
+  chooseHook: (projectId: string, choice: number) => Promise<Result<{ hook: { source: string | null; text: string | null }; needs_render: boolean }>>
   cancelJob: (jobId: string) => Promise<Result<{ job_id: string; state: string }>>
   projectsList: () => Promise<Result<{ projects: ProjectItem[] }>>
   projectGet: (projectId: string) => Promise<Result<ProjectView>>
   reportPath: (projectId: string) => Promise<Result<{ rel: string }>>
   /** Exports to final/. The main process asks the person with a native confirmation first; declining returns E_APPROVAL_REQUIRED. */
-  exportProject: (projectId: string) => Promise<Result<{ final: { rel: string; media_url: string }; package: { rel: string } }>>
+  exportProject: (projectId: string, options?: ExportOptions) => Promise<Result<{ final: { rel: string; media_url: string }; package: { rel: string } }>>
+  /** Starts the style-from-reference job on a staged clip (pickClips). Progress and the result arrive as job events. */
+  styleFromReference: (p: { clip_id: string; owner?: string }) => Promise<Result<{ job_id: string; state: string }>>
+  /** Copies the draft into the workspace's styles, marked "sin revisar". */
+  styleSaveDraft: (p: { style_id: string; owner?: string }) => Promise<Result<{ style_id: string; name: string; reviewed: boolean; location: string }>>
   /** Single event channel. Returns the unsubscribe function. The event object of Electron never reaches the page. */
   onEvent: (cb: (e: BmEvent) => void) => () => void
 }

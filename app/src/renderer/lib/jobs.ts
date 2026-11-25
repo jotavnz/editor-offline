@@ -1,6 +1,6 @@
 // Pure state of the jobs the person started (new videos and re-renders), built from the engine's events. The percentage the engine
 // sends is where a stage STARTS (a stage has no inner progress), so the bar shows stages, not a made-up smooth number.
-import type { BmEvent, JobSummary } from '../../shared/ipc'
+import { isReferenceResult, type BmEvent, type JobSummary } from '../../shared/ipc'
 
 export const STAGES = [
   { step: 'import', label: 'Importar el clip y copiarlo al proyecto' },
@@ -66,6 +66,8 @@ export function jobsReducer(state: JobRec[], a: JobsAction): JobRec[] {
   const e = a.e
   switch (e.type) {
     case 'progress':
+      // Reference analysis has its own stages and is followed in Styles.
+      if (!STAGES.some(stage => stage.step === e.step)) return state
       return patch(state, e.job, (j) => ({
         ...j,
         state: 'running',
@@ -76,17 +78,20 @@ export function jobsReducer(state: JobRec[], a: JobsAction): JobRec[] {
         device: e.device ?? j.device,
         devices: e.device ? { ...j.devices, [e.step]: e.device } : j.devices
       }))
-    case 'job.done':
+    case 'job.done': {
+      const res = e.result
+      if (isReferenceResult(res)) return state // style-from-reference jobs are followed by the Styles screen, not here
       return patch(state, e.job, (j) => ({
         ...j,
         state: 'done',
         pct: 100,
         step: 'report',
-        result: e.result,
-        project_id: e.result.project_id,
-        slug: j.slug || e.result.slug,
-        gpuFallback: (e.result.fallbacks ?? []).length > 0
+        result: res,
+        project_id: res.project_id,
+        slug: j.slug || res.slug,
+        gpuFallback: (res.fallbacks ?? []).length > 0
       }))
+    }
     case 'job.error':
       return patch(state, e.job, (j) => ({ ...j, state: 'error', error: e.error }))
     case 'job.cancelled':

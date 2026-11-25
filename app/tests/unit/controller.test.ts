@@ -137,7 +137,7 @@ describe('Controller', () => {
     const draft = path.join(root, 'clientes', 'a', 'work', 'draft.mp4')
     engine.answers.set('project.get', {
       project_id: UUID, owner: 'a', slug: 'x', format: 'hablado', status: 'draft', style: { pack: 'b', version: '1' }, created: '2026-11-24',
-      keep: [1, 2], cuts: [1], proposals: [], checks: [], warnings: [], timings: {},
+      keep: [1, 2], cuts: [1], proposals: [], checks: [{ check: 'media', status: 'warn', detail: draft }], warnings: [draft], fallbacks: [draft], timings: {},
       files: {
         draft: { rel: 'clientes/a/work/draft.mp4', abs: draft },
         report: { rel: 'clientes/a/informe.html', abs: path.join(root, 'clientes', 'a', 'informe.html') },
@@ -151,6 +151,9 @@ describe('Controller', () => {
     expect(v['final']).toBeNull() // outside the root: never exposed
     expect(v['report']).toEqual({ rel: 'clientes/a/informe.html' })
     expect(v['keep_count']).toBe(2)
+    expect(v['checks'][0].detail).toBe('draft.mp4')
+    expect(v['warnings']).toEqual(['draft.mp4'])
+    expect(v['fallbacks']).toEqual(['draft.mp4'])
     expect(JSON.stringify(v)).not.toContain(base.replace(/\\/g, '\\\\'))
     expect(JSON.stringify(v)).not.toContain(base)
   })
@@ -226,6 +229,22 @@ describe('S-3: the export approval is a native confirmation of the main process'
     expect(await handleRendererCall(c, 'project.export', { project_id: UUID })).toMatchObject({ ok: false, error: { code: 'E_EXPORT' } })
     expect(asks).toHaveLength(0)
     expect(exported(engine)).toHaveLength(0)
+  })
+
+  it('keeps the workspace and the destination fixed until the export finishes', async () => {
+    const { c, engine, asks } = setup({ approve: true })
+    await open(c, engine)
+    let finish!: (result: unknown) => void
+    const result = engine.answers.get('project.export')
+    engine.answers.set('project.export', new Promise(resolve => { finish = resolve }))
+    const first = handleRendererCall(c, 'project.export', { project_id: UUID, profile: 'draft', resolution: '720', fps: 24 })
+    await expect.poll(() => exported(engine).length).toBe(1)
+    expect(await handleRendererCall(c, 'workspace.open', { workspace_id: 'otro' })).toMatchObject({ ok: false, error: { code: 'E_BUSY' } })
+    expect(await handleRendererCall(c, 'project.export', { project_id: UUID })).toMatchObject({ ok: false, error: { code: 'E_BUSY' } })
+    expect(asks).toHaveLength(1)
+    expect(exported(engine)[0]?.params).toEqual({ project_id: UUID, approve: true, profile: 'draft', resolution: '720', fps: 24 })
+    finish(result)
+    expect((await first).ok).toBe(true)
   })
 
   it('a dialog that never answers true (e.g. closed with Esc, throws) does not export', async () => {
@@ -383,9 +402,35 @@ describe('buildEngineSpec', () => {
     expect(dev.env['BMEDIT_IPC_FAKE_ASR']).toBe('1')
     expect(dev.env['PATH']).toBeUndefined()
     expect(dev.env['NODE_OPTIONS']).toBeUndefined()
-    const prod = buildEngineSpec({ localAppData: lad, appPath: path.join(base, 'repo', 'app'), packaged: true, env })
+    // packaged: the install tree (R8 layout), never %LOCALAPPDATA%
+    const inst = path.join(base, 'Program Files', 'BMEdit')
+    const res = path.join(inst, 'resources')
+    mkdirSync(path.join(res, 'python'), { recursive: true })
+    mkdirSync(path.join(res, 'bin'), { recursive: true })
+    mkdirSync(path.join(res, 'motor'), { recursive: true })
+    writeFileSync(path.join(res, 'python', 'python.exe'), '')
+    writeFileSync(path.join(res, 'bin', 'ffmpeg.exe'), '')
+    writeFileSync(path.join(res, 'motor', 'bmedit_cli.py'), '')
+    const prod = buildEngineSpec({ localAppData: lad, appPath: path.join(res, 'app.asar'), packaged: true, env, resourcesPath: res })
     expect(prod.args).not.toContain('--dev')
     expect(prod.env['BMEDIT_IPC_FAKE_ASR']).toBeUndefined() // the test backend can never be switched on in a packaged app
+    expect(prod.command).toBe(path.join(res, 'python', 'python.exe'))
+    expect(prod.args.slice(0, 2)).toEqual(['-I', path.join(res, 'motor', 'bmedit_cli.py')])
+    expect(prod.args[prod.args.indexOf('--ffmpeg') + 1]).toBe(path.join(res, 'bin', 'ffmpeg.exe'))
+    expect(prod.cwd).toBe(path.join(res, 'motor'))
+    expect(prod.env['BMEDIT_WHISPER_CPP']).toBe(path.join(res, 'bin', 'whisper-vulkan'))
+    expect(prod.env['BMEDIT_DEEPFILTER']).toBe(path.join(res, 'bin', 'deep-filter-0.5.6-x86_64-pc-windows-msvc.exe'))
+    expect(prod.env['BMEDIT_WHISPER_MODEL']).toBe(path.join(inst, 'packs', 'models', 'ggml-medium.bin'))
+    expect(prod.env['BMEDIT_LIBRARY']).toBe(path.join(inst, 'packs', 'library'))
+    expect(prod.env['PATH']).toBeUndefined()
+    expect([prod.command, prod.cwd, ...prod.args, ...Object.entries(prod.env).filter(([k]) => k.startsWith('BMEDIT_')).map(([, v]) => v)].some((v) => v.startsWith(lad))).toBe(false) // nothing from the developer layout
+    expect(dev.env['BMEDIT_LIBRARY']).toBeUndefined() // dev never gets the packaged variables
+  })
+
+  it('packaged: refuses a missing or relative resources folder and a missing piece of the install', () => {
+    expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {} })).toThrow(/recursos/)
+    expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {}, resourcesPath: 'resources' })).toThrow(/recursos/)
+    expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {}, resourcesPath: path.join(base, 'no-instalado') })).toThrow(/falta/)
   })
 
   it('fails loudly when a piece is missing or LOCALAPPDATA is not absolute', () => {

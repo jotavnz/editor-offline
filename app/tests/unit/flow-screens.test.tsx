@@ -60,7 +60,8 @@ const view = (over: Partial<ProjectView> = {}): ProjectView => ({
   keep_count: 2, cut_count: 2, proposal_count: 1, checks: [{ check: 'loudness', status: 'ok', detail: '-14.0 LUFS' }, { check: 'safe_zone', status: 'warn', detail: 'cerca del borde' }],
   warnings: ['aviso uno'], timings: {}, draft: { rel: 'c/work/draft.mp4', media_url: 'bmedit-media://aaaaaaaaaaaaaaaaaaaaaaaa' }, final: null, report: null,
   poster_url: 'bmedit-media://bbbbbbbbbbbbbbbbbbbbbbbb', duration_in: 8, duration_out: 6.2, needs_render: false, fallbacks: [],
-  routing: { mode: 'auto', label: 'Automatico', devices: { transcribe: 'gpu', export: 'cpu' } }, hook: { source: 'auto', text: 'Hola amigos' },
+  routing: { mode: 'auto', label: 'Automatico', devices: { transcribe: 'gpu', export: 'cpu' } }, hook: { source: 'auto', text: 'Hola amigos', candidates: [{ text: 'Hola amigos', score: 72, reason: 'corta y concreta', start: 0.1, end: 1 }, { text: 'Hoy hablamos de videos', score: 61, reason: 'tema', start: 3.1, end: 4.5 }] },
+  hook_on_screen: true, keep: [{ start: 0, end: 2 }, { start: 3, end: 8 }], source: { duration: 8, fps: 30, w: 360, h: 640 },
   decisions: [{ stage: 'cuts', kind: 'silence', start: 2, end: 3, reason: 'silence 0.9s', confidence: 1, status: 'applied' }],
   proposals: [{ id: 'p1', kind: 'filler', start: 3.46, end: 3.77, reason: 'muletilla "este,"', confidence: 0.7, status: 'proposed' }],
   cuts: [], contact_sheet: [{ t: 0, media_url: 'bmedit-media://cccccccccccccccccccccccc' }, { t: 3, media_url: 'bmedit-media://dddddddddddddddddddddddd' }],
@@ -84,6 +85,8 @@ describe('ReviewView', () => {
     expect(html).toContain('Aceptar corte')
     expect(html).toContain('Rechazar')
     expect(html).toContain('Hola amigos')
+    expect(html).toContain('Vista previa de cortes')
+    expect(html.match(/data-testid="hook-choice"/g)).toHaveLength(2)
     expect(html).toContain('href="#/proyecto/' + UUID + '/exportar"')
     expect(html).not.toContain('<iframe')
     expect(html).not.toContain(' style=')
@@ -110,7 +113,7 @@ describe('ReviewView', () => {
   it('hostile transcript text, reasons and hooks are rendered as text, never as HTML', () => {
     const evil = '<img src=x onerror=alert(1)>'
     const html = rev(view({
-      hook: { source: 'manual', text: evil },
+      hook: { source: 'manual', text: evil, candidates: [{ text: evil, score: 50, reason: evil }] },
       proposals: [{ id: 'p1', kind: evil, start: 1, end: 2, reason: evil, confidence: 0.6, status: 'proposed' }],
       decisions: [{ stage: 'cuts', kind: evil, reason: evil, status: 'applied' }],
       warnings: [evil],
@@ -128,6 +131,9 @@ describe('ExportView', () => {
     const html = exp('idle')
     expect(html).toContain('data-testid="export-now"')
     expect(html).toContain('mi-video.mp4')
+    expect(html).toContain('Cuadros por segundo')
+    expect(html).toContain('Resolución')
+    expect(html).toContain('Perfil')
     expect(html).toContain('cortes.json')
     expect(html).not.toMatch(/[A-Za-z]:[\\/]/)
   })

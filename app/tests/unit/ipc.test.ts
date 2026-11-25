@@ -9,7 +9,7 @@ const start = { source: 'test_clip', owner: 'cliente-demo', name: 'prueba', styl
 describe('renderer -> main validation (closed objects)', () => {
   it('has exactly the concrete methods and no generic one', () => {
     expect(RENDERER_METHODS.sort()).toEqual(
-      ['clips.drop', 'clips.forget', 'clips.pick', 'engine.status', 'job.cancel', 'job.startAuto', 'project.decide', 'project.export', 'project.get', 'project.list', 'project.rerender', 'report.path', 'settings.get', 'settings.set', 'styles.list', 'system.info', 'ui.get', 'ui.set', 'workspace.list', 'workspace.open'].sort()
+      ['clips.drop', 'clips.forget', 'clips.pick', 'engine.status', 'job.cancel', 'job.startAuto', 'perf.table', 'project.hook', 'project.proxy', 'project.decide', 'project.export', 'project.get', 'project.list', 'project.rerender', 'report.path', 'settings.get', 'settings.set', 'style.fromReference', 'style.saveDraft', 'styles.list', 'system.info', 'ui.get', 'ui.set', 'workspace.list', 'workspace.open'].sort()
     )
   })
 
@@ -43,6 +43,10 @@ describe('renderer -> main validation (closed objects)', () => {
       ['project.export', { project_id: UUID, approve: true }],
       ['project.export', { project_id: UUID, approve: 'true' }],
       ['project.export', {}],
+      ['project.export', { project_id: UUID, fps: 25 }],
+      ['project.export', { project_id: UUID, resolution: '4K' }],
+      ['settings.set', { upscale: 'true' }],
+      ['perf.table', { mode: 'remote' }],
       ['job.startAuto', { ...start, source: undefined, clip_id: 'C:\\x.mp4' }],
       ['job.startAuto', { ...start, hook_text: 'a' + String.fromCharCode(7) + 'b' }],
       ['job.startAuto', { ...start, hook_text: 'a' + String.fromCharCode(0xd800) + 'b' }],

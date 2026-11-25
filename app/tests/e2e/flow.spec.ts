@@ -22,6 +22,11 @@ let projectId = ''
 const ffmpeg = path.join(process.env['LOCALAPPDATA'] ?? '', 'bmedit', 'bin', 'ffmpeg.exe')
 const title = () => page.getByTestId('screen-title')
 const shot = (name: string) => page.screenshot({ path: path.join(evidence, name) })
+async function phaseShot(phase: '2.4' | '2.5' | '2.6', name: string) {
+  const dir = path.resolve(appDir, '..', 'docs', 'evidencia-' + phase)
+  mkdirSync(dir, { recursive: true })
+  await page.screenshot({ path: path.join(dir, name + '.png') })
+}
 const videosDir = () => path.join(root, 'clientes', 'cliente-demo', 'videos')
 const projectDirs = () => (existsSync(videosDir()) ? readdirSync(videosDir()).map((d) => path.join(videosDir(), d)) : [])
 const projectJson = (name: string) => {
@@ -214,6 +219,25 @@ test('review: the engine data rendered natively: player over bmedit-media, rules
   expect(await page.locator('[style]').count()).toBe(0)
 })
 
+test('review toggles the source proxy, compares the draft and previews a real hook choice', async () => {
+  await page.getByTestId('preview-toggle').click()
+  const proxy = page.getByTestId('preview-video')
+  await expect.poll(() => proxy.evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2)
+  await page.getByTestId('curtain-toggle').check()
+  await expect(page.getByTestId('curtain-after')).toBeVisible()
+  await page.getByTestId('preview-timeline').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => proxy.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(0.9)
+  expect(await page.locator('[style]').count()).toBe(0)
+  await page.getByTestId('preview-toggle').scrollIntoViewIfNeeded()
+  await phaseShot('2.4', 'revision-cortina')
+  await page.getByTestId('preview-toggle').click()
+  const hooks = page.getByTestId('hook-choice')
+  expect(await hooks.count()).toBeGreaterThanOrEqual(2)
+  await hooks.last().click()
+  await expect(page.getByTestId('rerender')).toBeVisible()
+})
+
 test('accept a proposal: the draft is re-assembled by the engine (shorter); reject it: back to the original length', async () => {
   const dur = async () => Number(((await page.getByTestId('review-duration').innerText()).split(':').reduce((a, x) => a * 60 + Number(x.replace(',', '.')), 0)))
   const d0 = await dur()
@@ -252,6 +276,11 @@ test('export: S-3, the page cannot approve; declining the native dialog writes n
   await expect(page.getByTestId('export-dest')).not.toContainText(fx.base)
   await shot('09-exportar.png')
 
+  await page.getByTestId('export-profile').selectOption('draft')
+  await page.getByTestId('export-resolution').selectOption('720')
+  await page.getByTestId('export-fps').selectOption('24')
+  await phaseShot('2.5', 'exportar')
+
   // 1) declined in the native dialog
   await stubDialogs({ answer: 1 })
   await page.getByTestId('export-now').click()
@@ -273,7 +302,7 @@ test('export: S-3, the page cannot approve; declining the native dialog writes n
   expect(asked[0]!.message).toContain('resena-prueba-01')
   expect(asked[0]!.detail).toContain(path.join(dir, 'final', 'resena-prueba-01.mp4'))
 
-  // 3) confirmed
+  // 3) confirmed, at the resolution and frame rate selected by the person
   await stubDialogs({ answer: 0 })
   await page.getByTestId('export-now').click()
   await expect(page.getByTestId('export-done')).toBeVisible({ timeout: 120_000 })
@@ -282,6 +311,12 @@ test('export: S-3, the page cannot approve; declining the native dialog writes n
   await expect(page.getByTestId('export-file')).toContainText('final')
   await expect(page.getByTestId('final-player')).toBeVisible()
   await expect.poll(() => page.getByTestId('final-player').evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 20_000 }).toBeGreaterThanOrEqual(1)
+  const probe = spawnSync(path.join(path.dirname(ffmpeg), 'ffprobe.exe'), [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate', '-of', 'json',
+    path.join(dir, 'final', 'resena-prueba-01.mp4')
+  ], { encoding: 'utf8', windowsHide: true })
+  expect(probe.status, probe.stderr).toBe(0)
+  expect(JSON.parse(probe.stdout).streams[0]).toMatchObject({ width: 720, height: 1280, avg_frame_rate: '24/1' })
   expect(projectJson('resena-prueba-01')!.data.status).toBe('exported')
   await shot('09b-exportado.png')
 })
@@ -339,6 +374,41 @@ test('states: GPU to CPU notice, processing failure and disk full are shown insi
   await expect(page.getByTestId('job-error')).toContainText('No hay espacio en el disco')
   await expect(page.getByTestId('stage-transcribe')).toHaveAttribute('data-status', 'fail')
   await shot('estado-procesando-fallo.png')
+})
+
+test('styles: analyze the chosen clip, save its unreviewed draft and reload the catalog', async () => {
+  await page.evaluate(() => { location.hash = '#/estilos' })
+  await expect(page.getByTestId('style-catalog')).toBeVisible()
+  await stubDialogs({ pick: [clip] })
+  await page.getByTestId('reference-pick').click()
+  await expect(page.getByTestId('reference-save')).toBeEnabled({ timeout: 180_000 })
+  await page.getByTestId('reference-save').click()
+  await expect(page.getByTestId('reference-saved')).toBeVisible()
+  await expect(page.getByTestId('style-catalog')).toContainText(/sin revisar/i)
+  await page.getByTestId('screen-title').scrollIntoViewIfNeeded()
+  await phaseShot('2.5', 'estilos')
+})
+
+test('performance: change mode, persist concurrency and report the quality defaults', async () => {
+  await page.evaluate(() => { location.hash = '#/ajustes' })
+  await expect(page.getByTestId('perf-rows')).toBeVisible()
+  await page.getByTestId('perf-mode-cpu_only').click()
+  await expect.poll(() => page.evaluate(async () => {
+    const r = await window.bmedit.settingsGet()
+    return r.ok && r.value.settings.performance_mode
+  })).toBe('cpu_only')
+  await page.getByTestId('perf-parallel').selectOption('2')
+  await expect.poll(() => page.evaluate(async () => {
+    const r = await window.bmedit.settingsGet()
+    return r.ok && r.value.settings.parallel_videos
+  })).toBe(2)
+  await page.getByTestId('perf-mode-auto').click()
+  await expect(page.getByTestId('perf-mode-auto')).toBeChecked()
+  await expect(page.getByTestId('quality-upscale')).not.toBeChecked()
+  await expect(page.getByTestId('quality-interpolate')).not.toBeChecked()
+  await phaseShot('2.6', 'rendimiento')
+  await page.getByTestId('quality-interpolate').scrollIntoViewIfNeeded()
+  await phaseShot('2.6', 'calidad-maxima')
 })
 
 test('S-5: no absolute path in what the page saw, in the errors, or in engine.log; no console errors', async () => {

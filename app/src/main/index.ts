@@ -181,7 +181,7 @@ function startEngine(): void {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bm:event', e)
   }
   try {
-    const spec = buildEngineSpec({ localAppData: process.env['LOCALAPPDATA'], appPath: app.getAppPath(), packaged: app.isPackaged, env: process.env })
+    const spec = buildEngineSpec({ localAppData: process.env['LOCALAPPDATA'], appPath: app.getAppPath(), packaged: app.isPackaged, env: process.env, resourcesPath: process.resourcesPath })
     engine = new EngineClient({ command: spec.command, args: spec.args, env: spec.env, cwd: spec.cwd, dev: spec.dev, onLog: log })
   } catch (e) {
     log(`engine-config-error ${(e as Error).message}`)

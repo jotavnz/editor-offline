@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ProjectView } from '../../shared/ipc'
+import type { ExportOptions, ProjectView } from '../../shared/ipc'
 import { Notice } from '../components/Notice'
 import { Stepper } from '../components/Stepper'
 import { fmtDuration } from '../lib/wizard'
@@ -26,9 +26,12 @@ export function exportProblem(e: { code: string; message: string }): { tone: 'wa
 
 const PACKAGE_FILES = ['cortes.json', 'cortes.txt', 'subtitulos.srt', 'subtitulos.ass']
 
-export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' | 'done'; error: Err; result: Exported | null; onExport: () => void }) {
+export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' | 'done'; error: Err; result: Exported | null; onExport: (options: ExportOptions) => void }) {
   const v = p.project
-  const ready = v.status === 'draft' || v.status === 'reviewed'
+  const [profile, setProfile] = useState<ExportOptions['profile']>('final')
+  const [resolution, setResolution] = useState<ExportOptions['resolution']>('source')
+  const [fps, setFps] = useState<ExportOptions['fps']>(30)
+  const ready = !v.needs_render && !v.checks.some((c) => c.status === 'fail') && (v.status === 'draft' || v.status === 'reviewed')
   const dest = v.draft ? `${v.draft.rel.replace(/\/work\/draft\.mp4$/, '')}/final/`.replace(/\//g, '\\') : ''
   const prob = p.error ? exportProblem(p.error) : null
   return (
@@ -47,7 +50,7 @@ export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' 
           ← Volver a la revisión
         </a>
       </div>
-      <Stepper current={p.phase === 'done' ? 4 : 4} />
+      <Stepper current={4} />
 
       {prob ? (
         <Notice tone={prob.tone} alert title={prob.title} testId="export-problem">
@@ -96,6 +99,24 @@ export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' 
               </div>
               <div className="note">El programa te pide confirmar en un cuadro propio antes de escribir ahí.</div>
             </div>
+            <fieldset disabled={p.phase === 'working'} className="export-options">
+              <legend>Formato del video</legend>
+              <label>Perfil
+                <select value={profile} data-testid="export-profile" onChange={(e) => setProfile(e.target.value === 'draft' ? 'draft' : 'final')}>
+                  <option value="draft">Borrador</option><option value="final">Final</option>
+                </select>
+              </label>
+              <label>Resolución
+                <select value={resolution} data-testid="export-resolution" onChange={(e) => setResolution(e.target.value === '720' ? '720' : 'source')}>
+                  <option value="source">Mantener resolución del borrador</option><option value="720">720p</option>
+                </select>
+              </label>
+              <label>Cuadros por segundo
+                <select value={fps} data-testid="export-fps" onChange={(e) => setFps(e.target.value === '24' ? 24 : 30)}>
+                  <option value="24">24 fps</option><option value="30">30 fps</option>
+                </select>
+              </label>
+            </fieldset>
             <div className="chk">
               <span aria-hidden="true">✓</span>
               <div>
@@ -116,13 +137,13 @@ export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' 
                 <dd className="mono">{PACKAGE_FILES.join(' · ')}</dd>
               </dl>
             </div>
-            <button type="button" className="btn pri lg wide" disabled={!ready || p.phase === 'working'} aria-busy={p.phase === 'working' || undefined} onClick={p.onExport} data-testid="export-now">
+            <button type="button" className="btn pri lg wide" disabled={!ready || p.phase === 'working'} aria-busy={p.phase === 'working' || undefined} onClick={() => p.onExport({ profile, resolution, fps })} data-testid="export-now">
               {p.phase === 'working' ? 'Esperando tu confirmación…' : 'Exportar ahora'}
             </button>
             {p.phase === 'working' ? (
               <div className="loading" role="status" data-testid="export-working">
-                <span className="spin" aria-hidden="true" />
-                Confirma en el cuadro del programa. Después se copia el video a final.
+                <progress aria-label="Exportación en curso" />
+                Confirma en el cuadro del programa. La exportación termina cuando el video y el paquete estén en la carpeta final.
               </div>
             ) : null}
           </div>
@@ -147,10 +168,10 @@ export function ExportScreen(p: { projectId: string }) {
     }
   }, [p.projectId])
 
-  const run = async () => {
+  const run = async (options: ExportOptions) => {
     setPhase('working')
     setError(null)
-    const r = await window.bmedit.exportProject(p.projectId) // the main process asks the person first (native dialog)
+    const r = await window.bmedit.exportProject(p.projectId, options) // the main process asks the person first (native dialog)
     if (!alive.current) return
     if (r.ok) {
       setResult(r.value)
@@ -179,5 +200,5 @@ export function ExportScreen(p: { projectId: string }) {
         )}
       </div>
     )
-  return <ExportView project={view} phase={phase} error={error} result={result} onExport={() => void run()} />
+  return <ExportView project={view} phase={phase} error={error} result={result} onExport={(options) => void run(options)} />
 }

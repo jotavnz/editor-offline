@@ -10,6 +10,7 @@ import {
   type BmEvent,
   type ClipsResult,
   type EngineStatus,
+  type ExportOptions,
   type OpenedWorkspace,
   type ProjectItem,
   type ProjectView,
@@ -51,6 +52,10 @@ export function redactPaths(msg: string): string {
   return msg.replace(/(?:[A-Za-z]:[\\/]|\\\\|\/\/)[^'"\r\n]*/g, (m) => baseName(m.replace(/[\\/]+$/, '')))
 }
 
+function cleanChecks(checks: ProjectView['checks']): ProjectView['checks'] {
+  return checks.map(check => check.detail ? { ...check, detail: redactPaths(check.detail) } : check)
+}
+
 export function toError(e: unknown): { code: string; message: string } {
   if (e instanceof EngineError) return { code: e.code, message: redactPaths(e.message) }
   if (e instanceof ValidationError) return { code: 'E_INVALID_PARAMS', message: e.message }
@@ -58,12 +63,21 @@ export function toError(e: unknown): { code: string; message: string } {
 }
 
 const isString = (s: unknown): s is string => typeof s === 'string'
+const numOrNull = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+/** keep items come as anyJson from the engine: only finite start < end survive. */
+const spans = (x: unknown): Array<{ start: number; end: number }> =>
+  Array.isArray(x)
+    ? x
+        .filter((s): s is { start: number; end: number } => !!s && typeof s === 'object' && Number.isFinite((s as Obj)['start']) && Number.isFinite((s as Obj)['end']) && (s as Obj)['end'] > (s as Obj)['start'])
+        .map((s) => ({ start: s.start, end: s.end }))
+    : []
 
 export class Controller {
   private openWorkspace: OpenedWorkspace | null = null
   private running = new Set<string>()
   private exportPending = false
   private readonly clips: ClipStage
+  private workspaceGeneration = 0
 
   constructor(private readonly d: ControllerDeps) {
     this.clips = d.clips ?? new ClipStage()
@@ -86,7 +100,11 @@ export class Controller {
       this.d.emit({ type: 'progress', job: data['job'], step: data['step'], label: data['label'], pct: data['pct'], elapsed_s: data['elapsed_s'], ...(data['device'] ? { device: data['device'] } : {}) })
     } else if (name === 'job.done') {
       this.running.delete(data['job'])
-      this.d.emit({ type: 'job.done', job: data['job'], result: data['result'] })
+      const result = data['result']
+      const clean = { ...result, warnings: (result.warnings ?? []).map(redactPaths) }
+      if (result.checks) clean.checks = cleanChecks(result.checks)
+      if (result.fallbacks) clean.fallbacks = result.fallbacks.map(redactPaths)
+      this.d.emit({ type: 'job.done', job: data['job'], result: clean })
     } else if (name === 'job.error') {
       this.running.delete(data['job'])
       this.d.emit({ type: 'job.error', job: data['job'], error: { code: data['error'].code, message: redactPaths(String(data['error'].message ?? '')) } })
@@ -116,21 +134,41 @@ export class Controller {
         return e.request(method, {}, 60_000)
       case 'project.list':
         return this.projectList(await e.request('project.list', {}, 60_000))
+      case 'perf.table':
+        return e.request(method, params, 60_000)
       case 'settings.set':
       case 'styles.list':
       case 'job.cancel':
       case 'project.decide':
         return e.request(method, params)
+      case 'project.hook': {
+        const r = (await e.request('project.hook', params)) as Obj
+        return { hook: { source: r['hook']?.source ?? null, text: r['hook']?.text ?? null }, needs_render: r['needs_render'] === true }
+      }
+      case 'project.proxy': {
+        // a 10 min clip takes a while the first time (about 2.5 s per minute measured in phase 0, M5); later calls reuse the file
+        const r = (await e.request('project.proxy', params, 900_000)) as Obj
+        const ref = await this.mediaRef(r['proxy'])
+        if (!ref) throw new EngineError('E_NOT_FOUND', 'No se pudo abrir la vista previa.')
+        return { media_url: ref.media_url, duration: r['duration'], w: r['w'] ?? null, h: r['h'] ?? null, fps: r['fps'] ?? null, reused: r['reused'] === true, elapsed_s: r['elapsed_s'] }
+      }
       case 'project.get':
         return this.projectView(await e.request('project.get', params))
       case 'workspace.open': {
+        if (this.exportPending) throw new EngineError('E_BUSY', 'Hay una exportación pendiente.')
         const r = (await e.request('workspace.open', params)) as Obj
+        if (this.openWorkspace?.workspace_id !== r['workspace_id']) {
+          this.workspaceGeneration++
+          this.clips.clear()
+        }
         this.openWorkspace = { workspace_id: r['workspace_id'], kind: r['kind'], label: r['label'], owners: r['owners'] }
         this.d.media.setRoot(r['root']) // the root stays in main; the renderer gets ids only
         return { ...this.openWorkspace }
       }
-      case 'clips.pick':
-        return this.stageMany(await this.d.pickFiles(), 0, true)
+      case 'clips.pick': {
+        const generation = this.workspaceGeneration
+        return this.stageMany(await this.d.pickFiles(), 0, true, generation)
+      }
       case 'clips.drop':
         return this.stageMany(params['paths'], params['unreadable'] ?? 0, false)
       case 'clips.forget':
@@ -146,8 +184,26 @@ export class Controller {
         const r = (await e.request('report.path', params)) as Obj
         return { rel: r['rel'] }
       }
-      case 'project.export':
-        return this.exportProject(params['project_id'])
+      case 'project.export': {
+        if (this.exportPending) throw new EngineError('E_BUSY', 'Ya hay una exportación pendiente.')
+        this.exportPending = true
+        try {
+          const { project_id, ...options } = params
+          return await this.exportProject(project_id, options)
+        } finally {
+          this.exportPending = false
+        }
+      }
+      case 'style.fromReference': {
+        const file = this.clips.resolve(params['clip_id'])
+        if (!file) throw new EngineError('E_NOT_FOUND', 'El video de referencia ya no esta disponible: vuelva a elegirlo.')
+        const r = (await e.request('style.fromReference', { path: file, ...(params['owner'] ? { owner: params['owner'] } : {}) })) as Obj
+        this.running.add(r['job_id'])
+        this.clips.forget(params['clip_id'])
+        return r
+      }
+      case 'style.saveDraft':
+        return e.request('style.saveDraft', params)
     }
   }
 
@@ -169,7 +225,7 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------- clip intake
-  private async stageMany(paths: string[], unreadable: number, isDialog: boolean): Promise<ClipsResult> {
+  private async stageMany(paths: string[], unreadable: number, isDialog: boolean, generation = this.workspaceGeneration): Promise<ClipsResult> {
     const out: ClipsResult = { clips: [], rejected: [], canceled: isDialog && paths.length === 0 }
     for (const p of paths) {
       if (!looksLikeLocalPath(p)) {
@@ -178,6 +234,7 @@ export class Controller {
       }
       try {
         const info = (await this.d.engine.request('clip.check', { path: p }, 60_000)) as Obj
+        if (generation !== this.workspaceGeneration) throw new EngineError('E_STATE', 'El espacio cambió. Vuelve a elegir el clip.')
         out.clips.push(
           this.clips.stage(p, { name: info['name'], size_bytes: info['size_bytes'], duration: info['duration'], w: info['w'] ?? null, h: info['h'] ?? null, has_audio: !!info['has_audio'] })
         )
@@ -206,8 +263,7 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------- export: the approval is HERE, never a flag from the page (S-3)
-  private async exportProject(projectId: string): Promise<unknown> {
-    if (this.exportPending) throw new EngineError('E_BUSY', 'Ya hay una confirmacion de exportacion abierta.')
+  private async exportProject(projectId: string, options: ExportOptions): Promise<unknown> {
     const proj = (await this.d.engine.request('project.get', { project_id: projectId })) as Obj
     if (proj['status'] !== 'draft' && proj['status'] !== 'reviewed') throw new EngineError('E_EXPORT', `Este video esta en estado «${proj['status']}»: solo se exporta un borrador revisado.`)
     const draft = proj['files']?.draft as { rel: string } | null | undefined
@@ -215,15 +271,9 @@ export class Controller {
     if (!draft || !root) throw new EngineError('E_NOT_FOUND', 'Este video todavia no tiene borrador.')
     const projDir = path.posix.dirname(path.posix.dirname(draft.rel.replace(/\\/g, '/')))
     const destination = path.join(root, ...projDir.split('/'), 'final', `${proj['slug']}.mp4`)
-    this.exportPending = true
-    let approved = false
-    try {
-      approved = await this.d.confirmExport({ slug: proj['slug'], owner: proj['owner'], destination, replaces: !!proj['files']?.final })
-    } finally {
-      this.exportPending = false
-    }
+    const approved = await this.d.confirmExport({ slug: proj['slug'], owner: proj['owner'], destination, replaces: !!proj['files']?.final })
     if (approved !== true) throw new EngineError('E_APPROVAL_REQUIRED', 'No se exporto nada: la exportacion necesita tu confirmacion.')
-    const r = (await this.d.engine.request('project.export', { project_id: projectId, approve: true }, 300_000)) as Obj
+    const r = (await this.d.engine.request('project.export', { ...options, project_id: projectId, approve: true }, 3_600_000)) as Obj
     return { final: await this.mediaRef(r['final']), package: { rel: r['package'].rel } }
   }
 
@@ -274,8 +324,8 @@ export class Controller {
       keep_count: (p['keep'] ?? []).length,
       cut_count: (p['cuts'] ?? []).length,
       proposal_count: (p['proposals'] ?? []).length,
-      checks: p['checks'] ?? [],
-      warnings: p['warnings'] ?? [],
+      checks: cleanChecks(p['checks'] ?? []),
+      warnings: (p['warnings'] ?? []).map(redactPaths),
       timings: p['timings'] ?? {},
       draft: await this.mediaRef(files.draft),
       final: await this.mediaRef(files.final),
@@ -284,9 +334,14 @@ export class Controller {
       duration_in: typeof p['duration_in'] === 'number' ? p['duration_in'] : null,
       duration_out: typeof p['duration_out'] === 'number' ? p['duration_out'] : null,
       needs_render: p['needs_render'] === true,
-      fallbacks: p['fallbacks'] ?? [],
+      fallbacks: (p['fallbacks'] ?? []).map(redactPaths),
       routing: routing ? { mode: routing.mode ?? null, label: routing.label ?? null, devices: routing.devices ?? {} } : null,
-      hook: p['hook'] ? { source: p['hook'].source ?? null, text: p['hook'].text ?? null } : null,
+      hook: p['hook'] ? { source: p['hook'].source ?? null, text: p['hook'].text ?? null, candidates: (p['hook'].candidates ?? []).slice(0, 3) } : null,
+      hook_on_screen: p['hook_on_screen'] === true,
+      keep: spans(p['keep']),
+      source: p['sources']?.[0]
+        ? { duration: numOrNull(p['sources'][0].duration), fps: numOrNull(p['sources'][0].fps), w: numOrNull(p['sources'][0].w), h: numOrNull(p['sources'][0].h) }
+        : null,
       decisions: p['decisions'] ?? [],
       proposals: p['proposals'] ?? [],
       cuts: p['cuts'] ?? [],

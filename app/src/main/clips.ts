@@ -48,6 +48,10 @@ export class ClipStage {
     return this.byId.delete(id)
   }
 
+  clear(): void {
+    this.byId.clear()
+  }
+
   get size(): number {
     return this.byId.size
   }

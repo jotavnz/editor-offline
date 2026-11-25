@@ -12,6 +12,8 @@ import { NewVideoScreen, type StartedJob } from './screens/NewVideo'
 import { ProcessingView } from './screens/Processing'
 import { ReviewScreen } from './screens/Review'
 import { SpacesScreen } from './screens/Spaces'
+import { StylesScreen } from './screens/Styles'
+import { PerformanceScreen } from './screens/Performance'
 import { StubScreen } from './screens/Stub'
 
 type Err = { code: string; message: string } | null
@@ -229,11 +231,11 @@ export function App() {
       case 'new':
         return <NewVideoScreen workspace={current} onStart={onStarted} />
       case 'processing':
-        return <ProcessingView jobs={jobs} selected={selectedJob} onSelect={setSelectedJob} onCancel={cancelJob} onDismiss={(id) => dispatch({ type: 'dismiss', job_id: id })} />
+        return <ProcessingView jobs={jobs.filter((job) => job.slug || job.step)} selected={selectedJob} onSelect={setSelectedJob} onCancel={cancelJob} onDismiss={(id) => dispatch({ type: 'dismiss', job_id: id })} />
       case 'styles':
-        return <StubScreen title="Estilos" task="2.5" text="Aquí se verá la lista de estilos del espacio (solo lectura)." />
+        return null
       case 'settings':
-        return <StubScreen title="Ajustes" task="2.6" text="Aquí se elige el modo de rendimiento y se ve el hardware detectado." />
+        return <PerformanceScreen />
       default:
         return null
     }
@@ -255,6 +257,7 @@ export function App() {
       <TopBar workspace={current} route={gate === 'spaces' ? { name: 'spaces' } : route} onShortcuts={() => setHelp(true)} />
       <main id="main" tabIndex={-1} data-testid="main">
         {screen()}
+        {current ? <StylesScreen key={current.workspace_id} workspace={current} active={gate === 'styles'} /> : null}
       </main>
       <Shortcuts open={help} onClose={() => setHelp(false)} />
     </>

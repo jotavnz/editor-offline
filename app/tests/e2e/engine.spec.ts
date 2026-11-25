@@ -95,7 +95,7 @@ test('the renderer only has concrete typed functions, and cannot smuggle a path 
     return { keys: Object.keys(w.bmedit).sort(), generic: [typeof w.bmedit['invoke'], typeof w.bmedit['send'], typeof w.bmedit['on'], typeof w.ipcRenderer, typeof w.require], bad, extra, noApprove }
   })
   expect(r.keys).toEqual(
-    ['cancelJob', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'pickClips', 'ping', 'projectGet', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'].sort()
+    ['cancelJob', 'chooseHook', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'perfTable', 'pickClips', 'ping', 'projectGet', 'projectProxy', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'styleFromReference', 'styleSaveDraft', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'].sort()
   )
   expect(r.generic).toEqual(['undefined', 'undefined', 'undefined', 'undefined', 'undefined'])
   expect(r.bad).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } })
