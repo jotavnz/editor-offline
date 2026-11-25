@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.5 (OpenTimelineIO)
+
+**3.5 HECHA con salvedad**: el paquete de exportación trae `edicion.otio` (Premiere / DaVinci Resolve) y el `.srt` con las palabras corregidas. No validado con la librería oficial ni abierto en Premiere/Resolve: **pendiente que Job lo pruebe** importando `final/<video>-paquete/edicion.otio` en Resolve (Archivo → Importar → Línea de tiempo). **Siguiente:** 3.6 (recuperación y modo Asistido).
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.4 (vista exacta)
 
 **3.4 HECHA**: «Ver exacto (5 s)» en el Editor renderiza con el motor real y las ediciones actuales solo ese tramo, sin tocar el borrador. Evidencia `docs/evidencia-3/3-4-vista-exacta.png`. **Siguiente:** 3.5 (exportar OpenTimelineIO).

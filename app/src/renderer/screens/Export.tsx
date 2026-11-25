@@ -24,7 +24,7 @@ export function exportProblem(e: { code: string; message: string }): { tone: 'wa
   }
 }
 
-const PACKAGE_FILES = ['cortes.json', 'cortes.txt', 'subtitulos.srt', 'subtitulos.ass']
+const PACKAGE_FILES = ['cortes.json', 'cortes.txt', 'subtitulos.srt', 'subtitulos.ass', 'edicion.otio']
 
 export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' | 'done'; error: Err; result: Exported | null; onExport: (options: ExportOptions) => void }) {
   const v = p.project
@@ -121,7 +121,7 @@ export function ExportView(p: { project: ProjectView; phase: 'idle' | 'working' 
               <span aria-hidden="true">✓</span>
               <div>
                 Crear paquete de edición
-                <div className="note">Lista de cortes, subtítulos .srt y .ass, para terminar en otro editor u otra máquina.</div>
+                <div className="note">Lista de cortes, subtítulos .srt y .ass y la línea de tiempo OpenTimelineIO (.otio) para terminar en Premiere o DaVinci Resolve.</div>
               </div>
             </div>
           </div>

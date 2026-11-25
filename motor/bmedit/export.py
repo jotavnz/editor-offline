@@ -133,7 +133,7 @@ def _clean_stale_staging(final: Path) -> None:
 
 
 def _write_package(proj, pdir: Path) -> Path:
-    """Edit package (REQ-084): cut list (JSON + text), .srt and .ass if there are captions."""
+    """Edit package (REQ-084): cut list (JSON + text), .srt and .ass if there are captions, and the OpenTimelineIO timeline."""
     d = proj.data
     pdir.mkdir(exist_ok=True)
     (pdir / "cortes.json").write_text(json.dumps({"keep": d.get("keep", []), "cuts": d.get("cuts", [])}, indent=2), encoding="utf-8")
@@ -144,11 +144,13 @@ def _write_package(proj, pdir: Path) -> Path:
     ass_file = proj.path("work/subs.ass")
     if ass_file.is_file():
         shutil.copyfile(ass_file, pdir / "subtitulos.ass")
-    words_file = proj.path("work/words.json")
-    if words_file.is_file():
-        data = json.loads(words_file.read_text(encoding="utf-8"))
+    from . import edit as edit_mod, otio
+    words = edit_mod.corrected_words(proj)          # Phase 3: the person's corrections (times unchanged)
+    if d.get("sources"):
+        otio.write(proj, pdir / "edicion.otio", words)  # Phase 3 (3.5): finish the cut in Premiere or DaVinci Resolve
+    if words:
         keep = [(k["start"], k["end"]) for k in d.get("keep", [])]
-        ow = timeline.remap_words(data["words"], keep)
+        ow = timeline.remap_words(words, keep)
         groups = ass.group_words(ow, 3, {}, False)
         srt = []
         for i, (text, s, e) in enumerate(groups, 1):

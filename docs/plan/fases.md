@@ -201,6 +201,8 @@ Estado 3.3 (2026-11-25): HECHA. Motor: operaciones `span.restore/span.cut` (recu
 
 Estado 3.4 (2026-11-25): HECHA. `project.exact` (petición en hilo, proyecto ocupado mientras tanto): `run_auto(exact=(inicio, duración))` arma el render con las ediciones actuales y codifica solo ese tramo de la SALIDA (`-ss`/`-t` del lado de la salida: cuadro exacto, subtítulos y sonidos en su tiempo real) en `work/exact/exact.mp4`; no toca `project.json`, el estado ni el borrador. App: «Ver exacto (5 s)» desde donde está la vista previa, con reproductor propio. Pruebas: `tests/test_exact.py` (motor real: 2 s exactos, palabra corregida en sus subtítulos, borrador y proyecto idénticos byte a byte) y 1 E2E. Evidencia: `docs/evidencia-3/3-4-vista-exacta.png`. Nota: el tramo se decodifica desde el inicio del video (costo proporcional a la posición); en clips de 1-2 min tarda segundos.
 
+Estado 3.5 (2026-11-25): HECHA con una salvedad. `motor/bmedit/otio.py` escribe `edicion.otio` en el paquete de exportación: JSON de OpenTimelineIO escrito a mano (Timeline.1, Stack.1, pista de video y de audio con un Clip.2 por tramo que queda, cuadros a la tasa del clip, referencia `file:///` al clip de `raw/`, cortes como marcadores, gancho y palabras corregidas en los metadatos). El `.srt` del paquete usa las palabras corregidas. Salvedad: **no se validó con la librería oficial `opentimelineio` ni se abrió en Premiere o Resolve** (instalarla pasa por la aduana de `security-guardian`); las pruebas comprueban la estructura, los cuadros y los nombres de esquema. Pruebas: `tests/test_otio.py` (3, una con exportación real) y una aserción en la E2E del flujo.
+
 ### Espacios de trabajo desde la app, dentro de la Fase 3
 | # | Tarea | Aceptación |
 |---|---|---|
