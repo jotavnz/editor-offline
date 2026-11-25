@@ -1,0 +1,4 @@
+{"ts": "2026-11-25T08:56:32", "task": "transcribe", "device": "gpu", "backend": "whisper-cpp-vulkan", "seconds": 6.69, "media_s": 25.87, "rtf": 0.259, "ok": true, "note": ""}
+{"ts": "2026-11-25T08:56:32", "task": "silences", "device": "cpu", "backend": null, "seconds": 0.05, "media_s": 25.87, "rtf": 0.002, "ok": true, "note": ""}
+{"ts": "2026-11-25T08:56:38", "task": "export", "device": "gpu", "backend": "h264_amf", "seconds": 3.13, "media_s": 20.33, "rtf": 0.154, "ok": true, "note": ""}
+{"ts": "2026-11-25T08:56:39", "task": "quality", "device": "cpu", "backend": null, "seconds": 3.41, "media_s": 25.87, "rtf": 0.132, "ok": true, "note": ""}
