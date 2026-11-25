@@ -242,6 +242,9 @@ class Protocol(unittest.TestCase):
             (dict(AUTO, source={"kind": "file", "path": str(outside / "no-esta.mp4")}), "E_NOT_FOUND"),
             (dict(AUTO, source={"kind": "file", "path": str(outside)}), "E_PATH"),               # a directory, no extension
             (dict(AUTO, source={"kind": "file", "path": "C:\\x\x00.mp4"}), "E_PATH"),
+            (dict(AUTO, source={"kind": "file", "path": "\\??\\UNC\\127.0.0.1\\nada\\x.mp4"}), "E_PATH"),   # S-1
+            (dict(AUTO, source={"kind": "file", "path": "\\??\\C:\\x.mp4"}), "E_PATH"),
+            (dict(AUTO, source={"kind": "file", "path": str(outside / "nota.txt") + ":s.mp4"}), "E_PATH"),    # NTFS stream
         ]
         for params, code in cases:
             r = c.call("job.start", params)
@@ -418,6 +421,55 @@ class Guards(unittest.TestCase):
             with self.assertRaises(serve.RpcError) as cm:
                 srv.m_job_start(AUTO)
         self.assertEqual(cm.exception.code, "E_FORBIDDEN")
+
+    def test_clip_path_allow_list_s1(self):
+        """S-1: NT prefixes, UNC, streams, odd segments, network drives and links never reach ffprobe/ffmpeg."""
+        d = S.tmpdir("clip-s1")
+        good = d / "clip.mp4"
+        good.write_bytes(b"x")
+        self.assertEqual(serve._check_clip(str(good)), str(good))            # a plain local clip still works
+        bad = [
+            "\\\\?\\UNC\\127.0.0.1\\nada\\x.mp4",
+            "\\??\\UNC\\127.0.0.1\\nada\\x.mp4",      # NT prefix: os.path.isabs() is True for it
+            "\\??\\C:\\x.mp4",
+            "\\\\.\\C:\\x.mp4",                        # device namespace
+            "//127.0.0.1/nada/x.mp4",
+            "C:\\x\\a.txt:s.mp4",                      # NTFS alternate data stream
+            "C:\\x\\a.mp4:Zone.Identifier",
+            "C:\\x\\\\a.mp4",                          # doubled separator
+            "C:\\x\\..\\a.mp4",
+            "C:\\con.mp4",                             # reserved device name
+            "C:\\x\\a.mp4 ",                           # trailing space
+            "C:x.mp4",                                 # drive-relative
+            "x.mp4",
+            "C:\\x\\a\x00.mp4",
+            "",
+        ]
+        for p in bad:
+            with self.assertRaises(paths.PathError, msg=repr(p)):
+                serve._check_clip(p)
+        with self.assertRaises(paths.PathError):
+            serve._check_clip(str(d / "a.txt"))                               # not a video container
+        with self.assertRaises(FileNotFoundError):
+            serve._check_clip(str(d / "no-esta.mp4"))
+        with mock.patch.object(paths, "is_remote_drive", return_value=True):  # a mapped network drive
+            with self.assertRaises(paths.PathError):
+                serve._check_clip(str(good))
+
+    def test_clip_path_refuses_a_link_in_any_parent_folder(self):
+        d = S.tmpdir("clip-s1-link")
+        real = d / "real"
+        real.mkdir()
+        (real / "c.mp4").write_bytes(b"x")
+        link = d / "enlace"
+        if os.name == "nt":
+            r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], capture_output=True)
+            if r.returncode != 0:
+                self.skipTest("no se pudo crear una union NTFS")
+        else:
+            os.symlink(real, link)
+        with self.assertRaises(paths.PathError):
+            serve._check_clip(str(link / "c.mp4"))
 
     def test_slug_rejects_trailing_newline(self):
         with self.assertRaises(paths.PathError):

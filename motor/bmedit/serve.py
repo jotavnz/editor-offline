@@ -20,6 +20,7 @@ from __future__ import annotations
 import collections
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -28,7 +29,8 @@ from pathlib import Path
 
 from . import export as export_mod
 from . import guard, home, jobqueue, launcher, perf, proc, project, schema, styles
-from .paths import PathError, check_slug, is_reparse, safe_join
+from . import paths
+from .paths import PathError, _check_segment, check_slug, is_reparse, safe_join
 
 PROTOCOL = "bmedit.ipc/1"
 ENGINE = "bmedit 0.1.0"
@@ -474,16 +476,34 @@ def _is_slug(name: str) -> bool:
         return False
 
 
+_CLIP_PATH = re.compile(r"[A-Za-z]:[\\/](?!.*[\\/]{2})[^\x00]+")
+
+
 def _check_clip(path: str) -> str:
-    """The one path a request may carry: a clip the person dropped. Read-only; absolute, local, a known container."""
-    if path.startswith("\\\\") or path.startswith("//") or "\x00" in path:
-        raise PathError("rutas de red o de dispositivo no permitidas para el clip")
-    if not os.path.isabs(path):
-        raise PathError("la ruta del clip debe ser absoluta")
+    """The one path a request may carry: a clip the person chose. Read-only. Allow-list (S-1): a drive letter, then plain
+    segments. NT prefixes, UNC, device paths, NTFS streams, network or mapped drives, reserved names and links
+    anywhere on the way are all refused before any tool opens the file (an SMB path would leak the NTLM hash)."""
+    if not isinstance(path, str) or "\x00" in path or not _CLIP_PATH.fullmatch(path):
+        raise PathError("la ruta del clip debe ser local y absoluta, con letra de unidad (sin rutas de red ni de dispositivo)")
+    if ":" in path[2:]:
+        raise PathError("':' no permitido en la ruta del clip (flujos alternos NTFS)")
+    segs = re.split(r"[\\/]", path[3:])
+    for seg in segs:
+        _check_segment(seg, path)
     if os.path.splitext(path)[1].lower() not in CLIP_EXTS:
         raise PathError("tipo de archivo no permitido (mp4, mov, m4v, mkv, webm o avi)")
-    if not os.path.isfile(path) or is_reparse(path):
-        raise FileNotFoundError("el clip no existe o es un enlace")
+    if paths.is_remote_drive(path):
+        raise PathError("unidad de red no permitida para el clip")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("el clip no existe")
+    cur = path[:3]
+    for seg in segs:
+        cur = os.path.join(cur, seg)
+        if is_reparse(cur):
+            raise PathError("enlaces o uniones no permitidos en la ruta del clip")
+    real = os.path.realpath(path)
+    if os.path.splitdrive(real)[0].lower() != path[:2].lower():
+        raise PathError("la ruta del clip sale de su unidad")
     return path
 
 

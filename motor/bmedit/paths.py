@@ -124,13 +124,18 @@ def check_local_root(path) -> Path:
         raise PathError(f"la carpeta raiz no existe: {s!r}")
     if is_reparse(s):
         raise PathError(f"la carpeta raiz no puede ser un enlace: {s!r}")
-    if os.name == "nt":
-        import ctypes
-        drive = os.path.splitdrive(os.path.abspath(s))[0] + "\\"
-        dtype = ctypes.windll.kernel32.GetDriveTypeW(drive)
-        if dtype == 4:  # DRIVE_REMOTE
-            raise PathError(f"unidad de red no permitida: {s!r}")
+    if is_remote_drive(s):
+        raise PathError(f"unidad de red no permitida: {s!r}")
     return Path(os.path.realpath(s))
+
+
+def is_remote_drive(path) -> bool:
+    """True when the drive of `path` is a network drive (DRIVE_REMOTE). Windows only; one place, used for roots and clips."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    drive = os.path.splitdrive(os.path.abspath(os.fspath(path)))[0] + "\\"
+    return ctypes.windll.kernel32.GetDriveTypeW(drive) == 4  # DRIVE_REMOTE
 
 
 def check_relative_asset(rel) -> str:
