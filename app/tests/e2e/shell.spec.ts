@@ -97,7 +97,7 @@ test('renderer has no Node, no ipcRenderer, only the concrete typed API', async 
   expect(r).toEqual({
     require: 'undefined',
     process: 'undefined',
-    keys: ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'],
+    keys: ['cancelJob', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'pickClips', 'ping', 'projectGet', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'],
     ipc: 'undefined'
   })
 })
@@ -106,7 +106,7 @@ test('CSP header is strict on our own scheme', async () => {
   const csp = await app.evaluate(({ net }) => net.fetch('bmedit-app://app/index.html').then((r) => r.headers.get('content-security-policy')))
   // F-9: exact string, so an added host or scheme cannot slip past a substring check
   expect(csp).toBe(
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: bmedit-media:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
   )
   expect(csp).toContain("default-src 'none'")
   expect(csp).toContain("connect-src 'none'")
@@ -253,7 +253,7 @@ test('permissions are denied and webview is not attachable', async () => {
   expect(webview).toBe(true)
 })
 
-test('hardened runtime copy has the security fuses flipped and ignores RunAsNode', async () => {
+test('hardened runtime copy has the security fuses flipped (RunAsNode off), read from the binary without launching it', async () => {
   const exe = path.join(appDir, '.hardened-electron', 'electron.exe')
   const fuses = spawnSync(process.execPath, [
     '-e',
@@ -268,9 +268,9 @@ test('hardened runtime copy has the security fuses flipped and ignores RunAsNode
   expect(on('EnableNodeCliInspectArguments')).toBe(false)
   expect(on('GrantFileProtocolExtraPrivileges')).toBe(false)
   expect(on('EnableCookieEncryption')).toBe(true)
-  // RunAsNode off: ELECTRON_RUN_AS_NODE must not turn the binary into a Node interpreter.
-  const probe = spawnSync(exe, ['-e', 'console.log("NODE_MODE")'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 15_000 })
-  expect(probe.stdout ?? '').not.toContain('NODE_MODE')
+  // No runtime probe on purpose: launching the hardened binary with ELECTRON_RUN_AS_NODE and a script argument makes Electron treat the
+  // argument as an app path and open a modal "Error launching app" on the person's desktop. The fuse wire read above is the proof
+  // (RunAsNode=false); an E2E run must never leave a dialog on the screen.
 })
 
 test('every redirect is cancelled (will-redirect handler is live)', async () => {

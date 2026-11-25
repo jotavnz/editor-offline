@@ -5,9 +5,11 @@ export type Route =
   | { name: 'spaces' }
   | { name: 'library' }
   | { name: 'new' }
+  | { name: 'processing' }
   | { name: 'styles' }
   | { name: 'settings' }
   | { name: 'project'; id: string }
+  | { name: 'export'; id: string }
   | { name: 'debug' }
 
 export function parseRoute(hash: string): Route {
@@ -17,6 +19,8 @@ export function parseRoute(hash: string): Route {
       return { name: 'spaces' }
     case 'nuevo':
       return { name: 'new' }
+    case 'procesando':
+      return { name: 'processing' }
     case 'estilos':
       return { name: 'styles' }
     case 'ajustes':
@@ -28,6 +32,8 @@ export function parseRoute(hash: string): Route {
   }
   const m = /^proyecto\/([^/]+)$/.exec(path)
   if (m && UUID.test(m[1]!)) return { name: 'project', id: m[1]! }
+  const x = /^proyecto\/([^/]+)\/exportar$/.exec(path)
+  if (x && UUID.test(x[1]!)) return { name: 'export', id: x[1]! }
   return { name: 'library' }
 }
 
@@ -39,6 +45,8 @@ export function routeHash(r: Route): string {
       return '#/biblioteca'
     case 'new':
       return '#/nuevo'
+    case 'processing':
+      return '#/procesando'
     case 'styles':
       return '#/estilos'
     case 'settings':
@@ -47,6 +55,8 @@ export function routeHash(r: Route): string {
       return '#/debug'
     case 'project':
       return `#/proyecto/${r.id}`
+    case 'export':
+      return `#/proyecto/${r.id}/exportar`
   }
 }
 
@@ -54,9 +64,11 @@ const TITLES: Record<Route['name'], string> = {
   spaces: 'Elegir espacio',
   library: 'Biblioteca',
   new: 'Nuevo video',
+  processing: 'Procesando',
   styles: 'Estilos',
   settings: 'Ajustes',
-  project: 'Video',
+  project: 'Revisión',
+  export: 'Exportar',
   debug: 'Depuración del motor'
 }
 

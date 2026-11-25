@@ -23,7 +23,8 @@ export function buildEngineSpec(o: { localAppData: string | undefined; appPath: 
   }
   const dev = !o.packaged
   const extra: Record<string, string> = {}
-  if (dev && o.env['BMEDIT_IPC_FAKE_ASR'] === '1') extra['BMEDIT_IPC_FAKE_ASR'] = '1' // E2E only: deterministic transcription backend
+  const fake = o.env['BMEDIT_IPC_FAKE_ASR']
+  if (dev && (fake === '1' || fake === 'proposals')) extra['BMEDIT_IPC_FAKE_ASR'] = fake // E2E only: deterministic transcription backend ('proposals' adds one doubtful cut)
   return {
     command: python,
     args: ['-I', entry, '--ffmpeg', ffmpeg, 'serve', ...(dev ? ['--dev'] : [])],

@@ -111,6 +111,7 @@ export function obj<S extends Shape>(shape: S, o: { strict?: boolean } = {}): V<
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const JOB_ID = /^j[0-9]{1,9}$/
+export const CLIP_ID = /^[a-f0-9]{24}$/
 
 /** Run a validator and return a result instead of throwing. */
 export function check<T>(v: V<T>, x: unknown): { ok: true; value: T } | { ok: false; error: string } {

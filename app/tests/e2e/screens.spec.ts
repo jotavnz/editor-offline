@@ -147,10 +147,10 @@ test('search, status filter, no-results state, clear filters, and "/" focuses th
   await expect(cards()).toHaveCount(3)
 })
 
-test('opening a project and "Nuevo video" go to their stub routes; the title and focus follow', async () => {
+test('opening a project and "Nuevo video" go to their routes; the title and focus follow', async () => {
   await cards().filter({ hasText: 'resena-agencia-01' }).click()
-  await expect(title()).toHaveText('resena-agencia-01')
-  await expect(page.getByTestId('stub-detail')).toContainText('cliente-uno')
+  await expect(title()).toHaveText('Revisión antes de exportar')
+  await expect(page.getByTestId('review-slug')).toHaveText('resena-agencia-01')
   expect(page.url()).toMatch(/#\/proyecto\/[0-9a-f-]{36}$/)
   await expect(page.getByTestId('nav-library')).toHaveAttribute('aria-current', 'page')
   await page.getByTestId('nav-new').click()

@@ -120,3 +120,12 @@ describe('LibraryView', () => {
     expect(lib()).not.toContain(' style=')
   })
 })
+
+describe('N-3: while a workspace is opening, every open button is disabled', () => {
+  it('the other card cannot be opened during the wait', () => {
+    const html = renderToStaticMarkup(
+      <SpacesScreen workspaces={[agency, office]} missing={null} remember busy="agencia" error={null} onOpen={noop} onRemember={noop} onRetry={noop} />
+    )
+    expect(html.match(/<button[^>]*disabled[^>]*>Abrir/g)).toHaveLength(2)
+  })
+})

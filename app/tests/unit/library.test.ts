@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterProjects, groupByOwner, hasActiveFilters, nextAction, statusInfo, type LibraryFilters } from '../../src/renderer/lib/library'
+import { filterProjects, groupByOwner, hasActiveFilters, nextAction, shortDate, statusInfo, type LibraryFilters } from '../../src/renderer/lib/library'
 import { accentFor, resolveBoot } from '../../src/renderer/lib/workspace'
 import type { ProjectItem } from '../../src/shared/ipc'
 
@@ -85,5 +85,13 @@ describe('workspace helpers', () => {
   it('reports a remembered workspace that is no longer listed (folder missing) and does not open it', () => {
     const gone = { workspace_id: 'viejo', kind: 'office' as const, label: 'Oficina vieja' }
     expect(resolveBoot(list, { remember: true, last_workspace: gone })).toEqual({ open: null, missing: gone })
+  })
+})
+
+describe('shortDate', () => {
+  it('a date-only value is a calendar day in any time zone (no day-before shift)', () => {
+    expect(shortDate('2026-11-25')).toMatch(/^25 nov/)
+    expect(shortDate('2026-01-01')).toMatch(/^1 ene/)
+    expect(shortDate('no es fecha')).toBe('no es fecha')
   })
 })

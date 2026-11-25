@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectItem, WorkspaceItem } from '../../shared/ipc'
 import { Notice } from '../components/Notice'
+import { fmtDuration } from '../lib/wizard'
 import { NO_FILTERS, STATUS_OPTIONS, filterProjects, groupByOwner, hasActiveFilters, nextAction, shortDate, statusInfo, type LibraryFilters } from '../lib/library'
 
 type Err = { code: string; message: string } | null
@@ -143,7 +144,10 @@ export function LibraryView(p: {
                 const st = statusInfo(v.status)
                 return (
                   <a key={v.project_id} className="vid" href={`#/proyecto/${v.project_id}`} data-testid="project-card" data-status={v.status} aria-label={`${v.slug}, ${st.label}. ${nextAction(v.status)}`}>
-                    <span className={`thumb g${hue(v.project_id)}`} aria-hidden="true" />
+                    <span className={`thumb g${hue(v.project_id)}`} aria-hidden="true">
+                      {v.poster_url ? <img src={v.poster_url} alt="" loading="lazy" data-testid="poster" /> : null}
+                      {typeof v.duration === 'number' ? <span className="dur mono">{fmtDuration(v.duration)}</span> : null}
+                    </span>
                     <span className="nm">{v.slug}</span>
                     <span className="mt">
                       {v.format} · {shortDate(v.created)}

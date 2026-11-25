@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { UiStore } from '../../src/main/ui-store'
+import { MAX_UI_FILE_BYTES, UiStore } from '../../src/main/ui-store'
 
 let dir: string
 beforeAll(() => {
@@ -40,6 +40,15 @@ describe('UiStore (local UI settings: last workspace + remember)', () => {
     expect(new UiStore(f).get()).toEqual({ remember: true, last_workspace: null })
     writeFileSync(f, JSON.stringify({ remember: 'yes', last_workspace: { workspace_id: '../x', kind: 'agency', label: 'x' }, extra: 1 }))
     expect(new UiStore(f).get()).toEqual({ remember: true, last_workspace: null })
+  })
+
+  it('N-1: ignores a settings file bigger than 16 KB without reading it', () => {
+    const f = path.join(dir, 'big.json')
+    const valid = JSON.stringify({ remember: false, last_workspace: ws })
+    writeFileSync(f, valid + ' '.repeat(MAX_UI_FILE_BYTES)) // valid JSON, but too big to be ours
+    expect(new UiStore(f).get()).toEqual({ remember: true, last_workspace: null })
+    writeFileSync(f, valid)
+    expect(new UiStore(f).get()).toEqual({ remember: false, last_workspace: ws })
   })
 
   it('does not throw when the file cannot be written (kept in memory for this run)', () => {

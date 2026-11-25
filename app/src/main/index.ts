@@ -1,7 +1,7 @@
-import { appendFileSync, mkdirSync, statSync, truncateSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { BrowserWindow, app, ipcMain, session, type Session, type WebContents } from 'electron'
-import { Controller, handleRendererCall } from './controller'
+import { BrowserWindow, app, dialog, ipcMain, session, type Session, type WebContents } from 'electron'
+import { Controller, handleRendererCall, type ExportAsk } from './controller'
 import { EngineClient } from './engine'
 import { buildEngineSpec } from './engine-config'
 import { MediaRegistry } from './media'
@@ -116,22 +116,63 @@ const media = new MediaRegistry()
 let engine: EngineClient | null = null
 let controller: Controller | null = null
 
+const LOG_MAX_BYTES = 1_000_000
+
+/** engine.log: capped DURING the session too (S-5): past 1 MB it rotates to engine.log.1 (one generation), never grows without limit. */
 function engineLogger(): (line: string) => void {
   const file = path.join(app.getPath('userData'), 'engine.log')
+  let size = 0
   try {
     mkdirSync(path.dirname(file), { recursive: true })
-    if (statSync(file).size > 1_000_000) truncateSync(file, 0) // simple cap: the log is local and only for diagnosing
+    size = statSync(file).size
   } catch {
     /* first run */
   }
   return (line) => {
     try {
-      appendFileSync(file, `${new Date().toISOString()} ${line.slice(0, 2000)}
-`)
+      const text = `${new Date().toISOString()} ${line.slice(0, 2000)}\n`
+      if (size + text.length > LOG_MAX_BYTES) {
+        renameSync(file, `${file}.1`)
+        size = 0
+      }
+      appendFileSync(file, text)
+      size += text.length
     } catch {
       /* logging must never break the app */
     }
   }
+}
+
+/** Native file dialog for clips (S-1: the path comes from the OS dialog, not from page text). */
+async function pickFiles(): Promise<string[]> {
+  const win = mainWindow
+  const opts = {
+    title: 'Elegir clips',
+    properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+    filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi'] }]
+  }
+  const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  return r.canceled ? [] : r.filePaths
+}
+
+/** S-3: the approval to write into final/ is a native, modal confirmation of the main process; the page cannot press it. */
+async function confirmExport(ask: ExportAsk): Promise<boolean> {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  const r = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Exportar',
+    message: `¿Exportar «${ask.slug}» a la carpeta final?`,
+    detail:
+      `Se creará:\n${ask.destination}\n\n` +
+      (ask.replaces ? 'La versión que ya está en final pasa a final\\_anteriores; no se borra nada.\n\n' : '') +
+      'Todo queda en esta PC: nada se publica ni se envía.',
+    buttons: ['Exportar', 'Cancelar'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  })
+  return r.response === 0
 }
 
 function startEngine(): void {
@@ -146,7 +187,7 @@ function startEngine(): void {
     log(`engine-config-error ${(e as Error).message}`)
     engine = new EngineClient({ command: path.join(app.getPath('userData'), 'no-engine.exe'), args: [], env: {}, backoffMs: [], onLog: log })
   }
-  controller = new Controller({ engine, media, ui: new UiStore(path.join(app.getPath('userData'), 'ui-settings.json')), emit })
+  controller = new Controller({ engine, media, ui: new UiStore(path.join(app.getPath('userData'), 'ui-settings.json')), emit, pickFiles, confirmExport })
   engine.start()
 }
 

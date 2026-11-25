@@ -58,6 +58,12 @@ test.beforeAll(async () => {
   delete env['ELECTRON_RUN_AS_NODE']
   app = await electron.launch({ args: ['.', `--user-data-dir=${path.join(base, 'userdata')}`], cwd: appDir, env })
   mainPid = await app.evaluate(() => process.pid)
+  await app.evaluate(({ dialog }) => {
+    // never leave a native dialog on the desktop: cancel by default (the export test answers Exportar itself)
+    dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
+    dialog.showOpenDialog = (async () => ({ canceled: true, filePaths: [] })) as never
+    dialog.showErrorBox = (() => undefined) as never
+  })
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
   page.on('pageerror', (e) => consoleErrors.push(String(e)))
@@ -89,7 +95,7 @@ test('the renderer only has concrete typed functions, and cannot smuggle a path 
     return { keys: Object.keys(w.bmedit).sort(), generic: [typeof w.bmedit['invoke'], typeof w.bmedit['send'], typeof w.bmedit['on'], typeof w.ipcRenderer, typeof w.require], bad, extra, noApprove }
   })
   expect(r.keys).toEqual(
-    ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'].sort()
+    ['cancelJob', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'pickClips', 'ping', 'projectGet', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'].sort()
   )
   expect(r.generic).toEqual(['undefined', 'undefined', 'undefined', 'undefined', 'undefined'])
   expect(r.bad).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } })
@@ -209,6 +215,10 @@ test('approve and export writes final/ only after the explicit click', async () 
   await page.getByTestId('run-test-clip').click()
   await expect(page.getByTestId('job-done')).toBeVisible({ timeout: 150_000 })
   expect(finals()).toEqual([]) // finished draft, still not exported
+  // S-3: the approval is the native dialog of the main process: stub it (Playwright cannot press a native dialog) and answer Exportar
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never
+  })
   await page.getByTestId('btn-export').click()
   const rel = (await page.getByTestId('export-path').innerText()).trim()
   expect(rel).toMatch(/\/final\/prueba-[a-z0-9]+\.mp4$/)

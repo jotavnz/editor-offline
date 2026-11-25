@@ -61,7 +61,9 @@ export function groupByOwner(items: readonly ProjectItem[]): Array<{ owner: stri
 
 /** "23 nov" style date for cards; falls back to the raw text when it cannot be parsed. */
 export function shortDate(created: string): string {
-  const t = Date.parse(created)
+  // A date-only value ("2026-11-25") is a calendar day, not a UTC instant: parsing it as UTC showed the day before west of Greenwich.
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(created)
+  const t = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime() : Date.parse(created)
   if (!Number.isFinite(t)) return created
   return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '')
 }

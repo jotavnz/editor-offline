@@ -8,7 +8,7 @@ const BLURB = {
   office: ['Marcas de la oficina', 'Las marcas y videos de la oficina', 'Los estilos propios de la oficina']
 } as const
 
-function Card(p: { w: WorkspaceItem; last: boolean; missing: boolean; busy: boolean; onOpen: (id: string) => void; onRetry: () => void }) {
+function Card(p: { w: WorkspaceItem; last: boolean; missing: boolean; busy: boolean; anyBusy: boolean; onOpen: (id: string) => void; onRetry: () => void }) {
   const [what, l1, l2] = BLURB[p.w.kind]
   const id = `wc-${p.w.workspace_id}`
   return (
@@ -26,7 +26,7 @@ function Card(p: { w: WorkspaceItem; last: boolean; missing: boolean; busy: bool
         <li>{l2}</li>
       </ul>
       <div className="acts">
-        <button type="button" className="btn pri" disabled={p.missing || p.busy} aria-busy={p.busy || undefined} onClick={() => p.onOpen(p.w.workspace_id)} data-testid={`open-${p.w.workspace_id}`}>
+        <button type="button" className="btn pri" disabled={p.missing || p.busy || p.anyBusy} aria-busy={p.busy || undefined} onClick={() => p.onOpen(p.w.workspace_id)} data-testid={`open-${p.w.workspace_id}`}>
           Abrir {p.w.label}
         </button>
         {p.missing ? (
@@ -86,7 +86,7 @@ export function SpacesScreen(p: {
       ) : (
         <div className="pick">
           {cards.map(({ w, missing }) => (
-            <Card key={w.workspace_id} w={w} missing={missing} last={p.lastId === w.workspace_id} busy={p.busy === w.workspace_id} onOpen={p.onOpen} onRetry={p.onRetry} />
+            <Card key={w.workspace_id} w={w} missing={missing} last={p.lastId === w.workspace_id} busy={p.busy === w.workspace_id} anyBusy={p.busy !== null} onOpen={p.onOpen} onRetry={p.onRetry} />
           ))}
         </div>
       )}

@@ -85,6 +85,7 @@ export async function launch(fx: Fixture, extraEnv: Record<string, string> = {})
   const app = await electron.launch({ args: ['.', `--user-data-dir=${fx.userData}`], cwd: appDir, env })
   const stdout: string[] = []
   app.process().stdout?.on('data', (d: Buffer) => stdout.push(d.toString()))
+  await denyNativeDialogs(app)
   const page = await app.firstWindow()
   const errors: string[] = []
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
@@ -99,4 +100,13 @@ export async function setViewport(app: ElectronApplication, width = 1440, height
     const win = BrowserWindow.getAllWindows()[0]!
     win.setContentSize(w as number, h as number)
   }, [width, height])
+}
+
+/** An E2E run must never leave a native dialog on the person's desktop: by default every dialog answers "cancel" (tests that need a different answer stub it again). */
+export async function denyNativeDialogs(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
+    dialog.showOpenDialog = (async () => ({ canceled: true, filePaths: [] })) as never
+    dialog.showErrorBox = (() => undefined) as never
+  })
 }

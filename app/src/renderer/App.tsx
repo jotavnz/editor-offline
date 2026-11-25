@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { EngineStatus, OpenedWorkspace, ProjectItem, UiSettings, WorkspaceItem } from '../shared/ipc'
 import { DebugPanel } from './DebugPanel'
 import { Shortcuts } from './components/Shortcuts'
 import { TopBar } from './components/TopBar'
+import { jobsReducer } from './lib/jobs'
 import { parseRoute, routeHash, routeTitle, type Route } from './lib/routes'
 import { accentFor, resolveBoot } from './lib/workspace'
+import { ExportScreen } from './screens/Export'
 import { LibraryScreen } from './screens/Library'
+import { NewVideoScreen, type StartedJob } from './screens/NewVideo'
+import { ProcessingView } from './screens/Processing'
+import { ReviewScreen } from './screens/Review'
 import { SpacesScreen } from './screens/Spaces'
 import { StubScreen } from './screens/Stub'
 
@@ -28,6 +33,9 @@ export function App() {
   const [openError, setOpenError] = useState<Err>(null)
   const [projects, setProjects] = useState<ProjectsState | null>(null)
   const [help, setHelp] = useState(false)
+  const [jobs, dispatch] = useReducer(jobsReducer, [])
+  const [selectedJob, setSelectedJob] = useState<string | null>(null)
+  const [doneTick, setDoneTick] = useState(0)
   const booted = useRef(false)
   const loadSeq = useRef(0)
 
@@ -48,6 +56,8 @@ export function App() {
     async (id: string, list: WorkspaceItem[] | null) => {
       setBusy(id)
       setOpenError(null)
+      loadSeq.current++ // N-3: any list in flight belongs to the workspace we are leaving: invalidate it before the answer
+      setProjects(null)
       const r = await window.bmedit.workspaceOpen(id)
       setBusy(null)
       if (!r.ok) {
@@ -58,8 +68,7 @@ export function App() {
         } else setOpenError(r.error)
         return false
       }
-      loadSeq.current++ // any list still in flight belonged to the previous workspace
-      setProjects(null) // nothing of the previous workspace survives the switch
+      loadSeq.current++
       setCurrent(r.value)
       setMissing(null)
       const last = { workspace_id: r.value.workspace_id, kind: r.value.kind, label: r.value.label }
@@ -95,6 +104,10 @@ export function App() {
     void load()
     const off = window.bmedit.onEvent((e) => {
       if (e.type === 'engine') setEngine(e.status)
+      else {
+        dispatch({ type: 'event', e })
+        if (e.type !== 'progress') setDoneTick((n) => n + 1)
+      }
     })
     void window.bmedit.engineStatus().then((r) => r.ok && setEngine(r.value))
     return off
@@ -114,14 +127,14 @@ export function App() {
     setProjects(r.ok ? { ws, items: r.value.projects, error: null } : { ws, items: null, error: r.error })
   }, [])
   const wsId = current?.workspace_id ?? null
-  const needsProjects = route.name === 'library' || route.name === 'project'
+  const needsProjects = route.name === 'library'
   useEffect(() => {
     if (wsId && needsProjects) void loadProjects(wsId)
   }, [wsId, needsProjects, loadProjects])
 
   // ---- page chrome: accent per workspace, title and focus per screen, "?" help
   const gate = !workspaces ? 'boot' : route.name !== 'spaces' && route.name !== 'debug' && !current ? 'spaces' : route.name
-  const screenKey = gate === 'project' ? `project-${(route as { id: string }).id}` : gate
+  const screenKey = gate === 'project' || gate === 'export' ? `${gate}-${(route as { id: string }).id}` : gate
   useEffect(() => {
     document.body.dataset['ws'] = accentFor(current?.kind ?? null)
   }, [current?.kind])
@@ -144,6 +157,21 @@ export function App() {
   const rememberChanged = (v: boolean) => {
     setUi((u) => ({ ...u, remember: v }))
     void window.bmedit.uiSet({ remember: v }).then((u) => u.ok && setUi(u.value))
+  }
+
+  // ---- jobs the person started
+  const onStarted = (started: StartedJob[]) => {
+    for (const s of started) dispatch({ type: 'add', job: { job_id: s.job_id, slug: s.slug, kind: 'new' } })
+    setSelectedJob(started[0]?.job_id ?? null)
+    navigate({ name: 'processing' })
+  }
+  const onRerendered = (projectId: string, slug: string, jobId: string) => {
+    dispatch({ type: 'add', job: { job_id: jobId, slug, kind: 'rerender', project_id: projectId } })
+    setSelectedJob(jobId)
+    navigate({ name: 'processing' })
+  }
+  const cancelJob = async (id: string) => {
+    await window.bmedit.cancelJob(id)
   }
 
   const screen = () => {
@@ -194,12 +222,14 @@ export function App() {
         const mine = projects && projects.ws === current.workspace_id ? projects : null
         return <LibraryScreen workspace={current} projects={mine?.items ?? null} error={mine?.error ?? null} onRetry={() => void loadProjects(current.workspace_id)} />
       }
-      case 'project': {
-        const found = projects && projects.ws === current.workspace_id ? projects.items?.find((x) => x.project_id === route.id) : undefined
-        return <StubScreen title={found ? found.slug : 'Video'} task="2.4" text="Aquí se revisa el borrador con el reproductor, la línea de tiempo y el semáforo." detail={found ? `${found.owner} · ${found.format} · ${found.status}` : undefined} />
-      }
+      case 'project':
+        return <ReviewScreen key={route.id} projectId={route.id} tick={doneTick} onRerendered={onRerendered} />
+      case 'export':
+        return <ExportScreen key={route.id} projectId={route.id} />
       case 'new':
-        return <StubScreen title="Nuevo video" task="2.3" text="Aquí se sueltan los clips, se elige el estilo y se pulsa «Editar automáticamente»." />
+        return <NewVideoScreen workspace={current} onStart={onStarted} />
+      case 'processing':
+        return <ProcessingView jobs={jobs} selected={selectedJob} onSelect={setSelectedJob} onCancel={cancelJob} onDismiss={(id) => dispatch({ type: 'dismiss', job_id: id })} />
       case 'styles':
         return <StubScreen title="Estilos" task="2.5" text="Aquí se verá la lista de estilos del espacio (solo lectura)." />
       case 'settings':

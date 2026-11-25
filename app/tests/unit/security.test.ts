@@ -54,7 +54,7 @@ describe('CSP (S-08)', () => {
   it('matches the approved production policy', () => {
     // F-9: the whole production policy, exactly: an added host, scheme or 'unsafe-*' cannot slip past
     expect(csp).toBe(
-      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: bmedit-media:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
     )
     expect(csp).toContain("default-src 'none'")
     expect(csp).toContain("script-src 'self'")
@@ -156,7 +156,7 @@ describe('ELECTRON_RENDERER_URL (review F-4)', () => {
 describe('production CSP is exactly this string (review F-9)', () => {
   it('has no extra host, scheme or keyword', () => {
     expect(buildCsp({ dev: false })).toBe(
-      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: bmedit-media:; font-src 'self'; media-src bmedit-media: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
     )
   })
 })

@@ -10,7 +10,7 @@ const NAV: Array<{ label: string; route: Route; testId: string }> = [
 ]
 
 export function TopBar(p: { workspace: Pick<WorkspaceItem, 'label' | 'kind'> | null; route: Route; onShortcuts: () => void }) {
-  const current = p.route.name === 'project' ? 'library' : p.route.name
+  const current = p.route.name === 'project' || p.route.name === 'export' || p.route.name === 'processing' ? 'library' : p.route.name
   return (
     <header className="top" data-testid="topbar">
       <div className="mark" aria-hidden="true">

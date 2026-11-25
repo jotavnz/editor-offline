@@ -1,12 +1,13 @@
 // Local UI settings of the app (not engine state): "remember the last workspace". No Electron imports: unit tested.
 // The file lives in the app's own userData folder; it holds ids and labels only, never paths. A corrupt or hostile
 // file is ignored (defaults), and a write failure never breaks the app (the value stays in memory for this run).
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { SLUG } from '../shared/validate'
 import type { UiSettings } from '../shared/ipc'
 
 const DEFAULTS: UiSettings = { remember: true, last_workspace: null }
+export const MAX_UI_FILE_BYTES = 16_384 // N-1: a settings file bigger than this is not ours: ignored without reading it
 
 function sanitize(x: unknown): UiSettings {
   const out: UiSettings = { ...DEFAULTS }
@@ -31,6 +32,7 @@ export class UiStore {
 
   constructor(private readonly file: string) {
     try {
+      if (statSync(file).size > MAX_UI_FILE_BYTES) throw new Error('too big')
       this.value = sanitize(JSON.parse(readFileSync(file, 'utf8')))
     } catch {
       this.value = { ...DEFAULTS }
