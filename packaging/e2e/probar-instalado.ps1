@@ -50,7 +50,7 @@ if ($Mode -eq 'machine') {
     if (Test-Path $Target) { throw "Target ya existe: $Target" }
     $data = Join-Path $Target 'data'
     $group = 'BMEdit-TEST (sin internet)'
-    $uninstallName = 'Uninstall BMEdit-PRUEBA.exe'
+    $uninstallName = 'Uninstall BMEdit.exe'   # electron-builder names it after the executable
     $installArgs = @('/S', '/currentuser', "/D=$Target")
 }
 $res = Join-Path $Target 'resources'
@@ -64,7 +64,8 @@ $ws = Join-Path $WorkDir 'espacio'
 New-Item -ItemType Directory -Force (Join-Path $ws 'clientes\cliente-demo') | Out-Null
 $home2 = Join-Path $WorkDir 'home'
 New-Item -ItemType Directory $home2 | Out-Null
-@{ workspaces = @(@{ id = 'prueba'; kind = 'agency'; root = $ws; label = 'Prueba instalada' }) } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $home2 'workspaces.json')
+# UTF-8 WITHOUT BOM (Set-Content -Encoding UTF8 adds one in PowerShell 5.1 and the engine would not read the file)
+[IO.File]::WriteAllText((Join-Path $home2 'workspaces.json'), (@{ workspaces = @(@{ id = 'prueba'; kind = 'agency'; root = $ws; label = 'Prueba instalada' }) } | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
 
 try {
     Step 'instalar en silencio'

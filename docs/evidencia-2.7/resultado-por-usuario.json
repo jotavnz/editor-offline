@@ -1,0 +1,100 @@
+﻿{
+    "mode":  "user",
+    "setup":  "BMEdit-PRUEBA-usuario-0.0.1.exe",
+    "started":  "2026-11-25T08:29:58",
+    "checks":  {
+                   "instalador termina con codigo 0":  {
+                                                           "ok":  true,
+                                                           "detail":  "codigo 0, 102 s"
+                                                       },
+                   "carpeta de instalacion":  {
+                                                  "ok":  true,
+                                                  "detail":  "C:\\Users\\Job\\AppData\\Local\\Temp\\bm27\\i"
+                                              },
+                   "BUILD.json: arbol limpio":  {
+                                                    "ok":  true,
+                                                    "detail":  "commit 965ab39d36030f78d4c97af063029471f350a5c3 clean=True"
+                                                },
+                   "sin default_app.asar":  {
+                                                "ok":  true,
+                                                "detail":  ""
+                                            },
+                   "python.exe embebido = pins.json":  {
+                                                           "ok":  true,
+                                                           "detail":  "5f7b89a612c9b8af1d6456cdfcd1dbe5ca630849e79aebced9bee9a6694952ec"
+                                                       },
+                   "python.exe firmado por la PSF":  {
+                                                         "ok":  true,
+                                                         "detail":  "Valid"
+                                                     },
+                   "herramientas = tools.json (27 archivos)":  {
+                                                                   "ok":  true,
+                                                                   "detail":  ""
+                                                               },
+                   "componentes verificados (modelos y biblioteca)":  {
+                                                                          "ok":  true,
+                                                                          "detail":  "codigo 0"
+                                                                      },
+                   "fusibles: RunAsNode off, OnlyLoadAppFromAsar on, integridad del asar on, inspect off":  {
+                                                                                                                "ok":  true,
+                                                                                                                "detail":  "{\"RunAsNode\":\"off\",\"EnableCookieEncryption\":\"on\",\"EnableNodeOptionsEnvironmentVariable\":\"off\",\"EnableNodeCliInspectArguments\":\"off\",\"EnableEmbeddedAsarIntegrityValidation\":\"on\",\"OnlyLoadAppFromAsar\":\"on\",\"GrantFileProtocolExtraPrivileges\":\"off\"}"
+                                                                                                            },
+                   "clip sintetico creado con el ffmpeg instalado":  {
+                                                                         "ok":  true,
+                                                                         "detail":  ""
+                                                                     },
+                   "pasada automatica: borrador con transcripcion real":  {
+                                                                              "ok":  true,
+                                                                              "detail":  "codigo 0, 52 palabras, transcripcion en gpu, 17 s"
+                                                                          },
+                   "exportar a final/":  {
+                                             "ok":  true,
+                                             "detail":  "  \"package\": \"C:\\\\Users\\\\Job\\\\AppData\\\\Local\\\\Temp\\\\bm27\\\\w\\\\espacio\\\\clientes\\\\cliente-demo\\\\videos\\\\261125-prueba-instalada\\\\final\\\\prueba-instalada-paquete\"\r\n}\r\n"
+                                         },
+                   "app instalada: abre, lee el espacio, ve modelos y herramientas, motor en el Python embebido":  {
+                                                                                                                       "ok":  true,
+                                                                                                                       "detail":  "{\n \"checks\": {\n  \"page served from bmedit-app:// (asar, production path)\": true,\n  \"workspace picker shows the test workspace\": true,\n  \"offline pill\": true,\n  \"library lists the project the installed engine edited\": true,\n  \"model whisper-cpu\": \"TranscripciÃ³n Â· CPU\\tConvierte la voz en texto con el procesador\\tâœ“ Instalado\",\n  \"model whisper-gpu\": \"TranscripciÃ³n Â· GPU\\tLa misma transcripciÃ³n en la tarjeta de video (Vulkan)\\tâœ“ Instalado\",\n  \"model deepfilter\": \"Limpieza de voz\\tQuita ruido de fondo cuando se mide\\tâœ“ Instalado\",\n  \"model upscale\": \"Calidad mÃ¡xima Â· escalar\\tReal-ESRGAN, opcional\\tâœ“ Instalado\",\n  \"model interpolate\": \"Calidad mÃ¡xima Â· interpolar\\tRIFE, opcional\\tâœ“ Instalado\",\n  \"CPU transcription model found in the data folder\": true,\n  \"no \\\"Falta modelo\\\" warning\": true,\n  \"engine runs on the embedded python of the install\": true,\n  \"no console errors\": true\n },\n \"errors\": []\n}"
+                                                                                                                   },
+                   "carpeta del programa eliminada":  {
+                                                          "ok":  true,
+                                                          "detail":  ""
+                                                      },
+                   "carpeta de datos (modelos y biblioteca) eliminada":  {
+                                                                             "ok":  true,
+                                                                             "detail":  "C:\\Users\\Job\\AppData\\Local\\Temp\\bm27\\i\\data"
+                                                                         },
+                   "sin reglas del grupo \u0027BMEdit-TEST (sin internet)\u0027":  {
+                                                                                       "ok":  true,
+                                                                                       "detail":  ""
+                                                                                   },
+                   "sin entrada en Programas instalados":  {
+                                                               "ok":  true,
+                                                               "detail":  ""
+                                                           },
+                   "sin accesos directos":  {
+                                                "ok":  true,
+                                                "detail":  ""
+                                            },
+                   "el espacio de trabajo y su video exportado siguen intactos":  {
+                                                                                      "ok":  true,
+                                                                                      "detail":  ""
+                                                                                  },
+                   "%LOCALAPPDATA%\\bmedit (ajustes, espacios, registro de velocidades) sin cambios":  {
+                                                                                                           "ok":  true,
+                                                                                                           "detail":  ""
+                                                                                                       }
+               },
+    "info":  {
+                 "install_seconds":  102,
+                 "installed_mb":  4647,
+                 "data_mb":  2986,
+                 "commit":  "965ab39d36030f78d4c97af063029471f350a5c3",
+                 "fuses":  "{\"RunAsNode\":\"off\",\"EnableCookieEncryption\":\"on\",\"EnableNodeOptionsEnvironmentVariable\":\"off\",\"EnableNodeCliInspectArguments\":\"off\",\"EnableEmbeddedAsarIntegrityValidation\":\"on\",\"OnlyLoadAppFromAsar\":\"on\",\"GrantFileProtocolExtraPrivileges\":\"off\"}",
+                 "voice":  "Microsoft Sabina Desktop",
+                 "system":  "ffmpeg: C:\\Users\\Job\\AppData\\Local\\Temp\\bm27\\i\\resources\\bin\\ffmpeg.exe\r\nmodelo whisper medium: C:\\Users\\Job\\AppData\\Local\\Temp\\bm27\\i\\data\\models\\faster-whisper-medium\r\n",
+                 "auto_seconds":  17,
+                 "auto_tail":  "    \"cuts_s\": 0.05,\r\n    \"quality_analysis_s\": 3.03,\r\n    \"render_s\": 3.13,\r\n    \"quality_after_s\": 0.3,\r\n    \"review_s\": 0.3,\r\n    \"total_s\": 16.16,\r\n    \"report_s\": 0.57\r\n  },\r\n  \"warnings\": [\r\n    \"Este formato lleva texto de gancho y ninguna frase del habla es un buen gancho: escriba uno (--hook-text).\"\r\n  ]\r\n}\r\n",
+                 "transcribe_device":  "gpu"
+             },
+    "finished":  "2026-11-25T08:32:31"
+}

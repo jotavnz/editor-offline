@@ -1,0 +1,18 @@
+{
+ "checks": {
+  "page served from bmedit-app:// (asar, production path)": true,
+  "workspace picker shows the test workspace": true,
+  "offline pill": true,
+  "library lists the project the installed engine edited": true,
+  "model whisper-cpu": "Transcripción · CPU\tConvierte la voz en texto con el procesador\t✓ Instalado",
+  "model whisper-gpu": "Transcripción · GPU\tLa misma transcripción en la tarjeta de video (Vulkan)\t✓ Instalado",
+  "model deepfilter": "Limpieza de voz\tQuita ruido de fondo cuando se mide\t✓ Instalado",
+  "model upscale": "Calidad máxima · escalar\tReal-ESRGAN, opcional\t✓ Instalado",
+  "model interpolate": "Calidad máxima · interpolar\tRIFE, opcional\t✓ Instalado",
+  "CPU transcription model found in the data folder": true,
+  "no \"Falta modelo\" warning": true,
+  "engine runs on the embedded python of the install": true,
+  "no console errors": true
+ },
+ "errors": []
+}
