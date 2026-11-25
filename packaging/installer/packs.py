@@ -166,8 +166,53 @@ def load_index(path: Path) -> list:
     return idx["packs"]
 
 
-def data_root(layout: Path, install_dir: Path, env=None) -> Path:
-    env = os.environ if env is None else env
+def system_dir() -> str:
+    """System32 from GetSystemDirectoryW, never from SystemRoot/windir: the elevated installer inherits the user's
+    HKCU\Environment, which the user can write (security sign-off 2.7, I-2)."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(520)
+    n = ctypes.WinDLL("kernel32", use_last_error=True).GetSystemDirectoryW(buf, len(buf))
+    if not n or n >= len(buf) or not Path(buf.value).is_absolute():
+        raise PackError("no se pudo leer la carpeta del sistema")
+    return buf.value
+
+
+def program_data_dir() -> str:
+    """%ProgramData% from SHGetKnownFolderPath(FOLDERID_ProgramData), never from the environment (I-2)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+    # FOLDERID_ProgramData {62AB5D82-FDC1-4DC3-A9DD-070D1D495D97}
+    fid = GUID(0x62AB5D82, 0xFDC1, 0x4DC3, (ctypes.c_ubyte * 8)(0xA9, 0xDD, 0x07, 0x0D, 0x1D, 0x49, 0x5D, 0x97))
+    out = ctypes.c_wchar_p()
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+    shell32.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
+    shell32.SHGetKnownFolderPath.restype = ctypes.c_long
+    # KF_FLAG_DONT_VERIFY (0x4000) | KF_FLAG_NO_ALIAS (0x1000): the registered path, no environment expansion by us
+    hr = shell32.SHGetKnownFolderPath(ctypes.byref(fid), 0x5000, None, ctypes.byref(out))
+    try:
+        if hr != 0 or not out.value or not Path(out.value).is_absolute():
+            raise PackError(f"no se pudo leer la carpeta ProgramData (0x{hr & 0xFFFFFFFF:08x})")
+        value = out.value
+    finally:
+        ole32.CoTaskMemFree(out)
+    # The registered value is "%SystemDrive%\ProgramData", expanded with the process environment. The drive of System32
+    # (GetSystemDirectoryW) does not depend on the environment: anything other than <that drive>\ProgramData is refused.
+    expected = os.path.join(os.path.splitdrive(system_dir())[0] + os.sep, "ProgramData")
+    if os.path.normcase(os.path.normpath(value)) != os.path.normcase(expected):
+        raise PackError(f"ProgramData inesperado: {value} (se esperaba {expected})")
+    return expected
+
+
+def icacls_path() -> Path:
+    return Path(system_dir()) / "icacls.exe"
+
+
+def data_root(layout: Path, install_dir: Path, program_data: str | None = None) -> Path:
+    """`program_data` is for tests; the installer always uses the known folder (program_data_dir)."""
     try:
         lay = json.loads(Path(layout).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -176,7 +221,7 @@ def data_root(layout: Path, install_dir: Path, env=None) -> Path:
         raise PackError("layout.json no valido")
     if lay["data"] == "install":
         return Path(install_dir) / "data"
-    pd = env.get("ProgramData") or env.get("PROGRAMDATA")
+    pd = program_data if program_data is not None else program_data_dir()
     if not pd or not Path(pd).is_absolute():
         raise PackError("ProgramData no esta definido")
     return Path(pd) / "BMEdit"
@@ -232,7 +277,7 @@ def _create_secure_dir(p: Path) -> None:
 def lock_acl(root: Path, log=print) -> None:
     """Re-lock an existing Administrators-owned root: no inheritance, users read-only, then the owner of every entry
     (last, so nothing created in between can stay user-owned). icacls by absolute path; /L acts on links, not targets."""
-    icacls = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe"
+    icacls = icacls_path()   # GetSystemDirectoryW, not SystemRoot (I-2)
     for args in (["/inheritance:r", "/grant:r", *ACL_GRANTS, "/Q"], ["/setowner", "*S-1-5-32-544", "/T", "/C", "/L", "/Q"]):
         r = subprocess.run([str(icacls), str(root), *args], capture_output=True, text=True)
         if r.returncode != 0:
@@ -425,6 +470,7 @@ def verify(index_path, root, *, log=print) -> int:
     except PackError as ex:
         log(f"[error] {ex}")
         return EXIT_BAD
+    log(f"[raiz] {root}")
     rec = _read_record(root)
     status = EXIT_OK
     for e in entries:

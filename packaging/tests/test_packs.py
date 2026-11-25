@@ -187,13 +187,53 @@ class Layout(Base):
     def test_data_root_from_layout(self):
         lay = self.d / "layout.json"
         lay.write_text(json.dumps({"schema": "bmedit.layout/1", "data": "programdata"}), encoding="utf-8")
-        self.assertEqual(P.data_root(lay, self.d / "inst", {"ProgramData": str(self.d / "PD")}), self.d / "PD" / "BMEdit")
+        self.assertEqual(P.data_root(lay, self.d / "inst", str(self.d / "PD")), self.d / "PD" / "BMEdit")
         lay.write_text(json.dumps({"schema": "bmedit.layout/1", "data": "install"}), encoding="utf-8")
-        self.assertEqual(P.data_root(lay, self.d / "inst", {}), self.d / "inst" / "data")
+        self.assertEqual(P.data_root(lay, self.d / "inst"), self.d / "inst" / "data")
         for bad in ({"schema": "bmedit.layout/1", "data": "C:/x"}, {"data": "install"}):
             lay.write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaises(P.PackError):
-                P.data_root(lay, self.d / "inst", {})
+                P.data_root(lay, self.d / "inst", str(self.d / "PD"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_system_paths_come_from_the_api_not_from_the_environment(self):
+        """I-2 (sign-off 2.7): the elevated installer inherits HKCU\Environment, which the user can write. ProgramData and the
+        System32 folder (icacls.exe) must not follow ProgramData, PROGRAMDATA, SystemRoot or windir."""
+        real_pd = subprocess.run(["powershell", "-NoProfile", "-Command", "[Environment]::GetFolderPath('CommonApplicationData')"],
+                                 capture_output=True, text=True).stdout.strip()
+        real_sys = subprocess.run(["powershell", "-NoProfile", "-Command", "[Environment]::SystemDirectory"],
+                                  capture_output=True, text=True).stdout.strip()
+        fake = str(self.d / "falso")
+        saved = {k: os.environ.get(k) for k in ("ProgramData", "PROGRAMDATA", "SystemRoot", "SYSTEMROOT", "windir", "WINDIR")}
+        try:
+            for k in saved:
+                os.environ[k] = fake
+            self.assertEqual(os.path.normcase(P.program_data_dir()), os.path.normcase(real_pd))
+            self.assertEqual(os.path.normcase(P.system_dir()), os.path.normcase(real_sys))
+            self.assertEqual(os.path.normcase(str(P.icacls_path())), os.path.normcase(os.path.join(real_sys, "icacls.exe")))
+            lay = self.d / "layout.json"
+            lay.write_text(json.dumps({"schema": "bmedit.layout/1", "data": "programdata"}), encoding="utf-8")
+            self.assertEqual(os.path.normcase(str(P.data_root(lay, self.d / "inst"))), os.path.normcase(os.path.join(real_pd, "BMEdit")))
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_cli_ignores_a_fake_programdata_in_the_environment(self):
+        lay = self.d / "layout.json"
+        lay.write_text(json.dumps({"schema": "bmedit.layout/1", "data": "programdata"}), encoding="utf-8")
+        fake = self.d / "falso"
+        env = {**os.environ, "ProgramData": str(fake), "PROGRAMDATA": str(fake)}
+        # verify only reads; with the real (absent or present) ProgramData\BMEdit it must not look inside the fake folder
+        (fake / "BMEdit").mkdir(parents=True)
+        P._write_json(fake / "BMEdit" / P.RECORD, {"schema": "bmedit.installed-packs/1", "packs": {"plantado": {}}})
+        r = subprocess.run([sys.executable, "-I", "-B", str(PACKS_PY), "verify", "--index", str(self.index_path), "--layout", str(lay),
+                            "--install-dir", str(self.d / "inst")], capture_output=True, text=True, env=env)
+        self.assertNotIn(str(fake), r.stdout + r.stderr)
+        self.assertIn("[raiz] " + os.path.join(P.program_data_dir(), "BMEdit"), r.stdout)
 
     def test_cli_install_verify_uninstall(self):
         lay = self.d / "layout.json"
