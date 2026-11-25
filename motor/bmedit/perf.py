@@ -227,6 +227,14 @@ _LOG_LOCK = threading.Lock()
 
 
 def speed_log_path() -> Path:
+    """<home>/speed-log.jsonl. `BMEDIT_SPEED_LOG` (absolute) overrides it: the test suite points it at a temp file so
+    synthetic runs never reach "Medido en esta PC"."""
+    e = os.environ.get("BMEDIT_SPEED_LOG")
+    if e:
+        p = Path(e)
+        if not p.is_absolute():
+            raise ValueError("BMEDIT_SPEED_LOG debe ser una ruta absoluta")
+        return p
     return home.home_dir() / "speed-log.jsonl"
 
 

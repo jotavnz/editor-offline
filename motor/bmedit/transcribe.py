@@ -22,12 +22,18 @@ class ModelNotFound(FileNotFoundError):
 
 
 def find_local_model(name: str = "medium", explicit=None) -> Path:
-    """A local faster-whisper model folder: an explicit path, or the Hugging Face cache snapshot."""
+    """A local faster-whisper model folder: an explicit path, BMEDIT_FASTER_WHISPER_DIR, or the Hugging Face cache snapshot."""
     if explicit:
         p = Path(explicit)
         if (p / "model.bin").is_file():
             return p
         raise ModelNotFound(f"No hay model.bin en {p}")
+    # Installed build (ADR-017): <data>\modelsaster-whisper-<name>, read-only, set by the app.
+    env_dir = os.environ.get("BMEDIT_FASTER_WHISPER_DIR")
+    if env_dir and Path(env_dir).is_absolute():
+        cand = Path(env_dir) / f"faster-whisper-{name}"
+        if (cand / "model.bin").is_file() and (cand / "config.json").is_file():
+            return cand
     home = os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface")
     snaps = Path(home) / "hub" / f"models--Systran--faster-whisper-{name}" / "snapshots"
     if snaps.is_dir():

@@ -211,7 +211,7 @@ class Router(unittest.TestCase):
 class Fallback(unittest.TestCase):
     def setUp(self):
         self.home = S.tmpdir("wcpp-home")
-        self.p = mock.patch.dict(os.environ, {"BMEDIT_HOME": str(self.home)})
+        self.p = mock.patch.dict(os.environ, {"BMEDIT_HOME": str(self.home), "BMEDIT_SPEED_LOG": str(self.home / "speed-log.jsonl")})
         self.p.start()
         self.hw = mock.patch.object(perf, "detect", return_value=HW)
         self.hw.start()

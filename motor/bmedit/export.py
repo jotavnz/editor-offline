@@ -49,6 +49,7 @@ def export_project(proj_dir, approved: bool, now: datetime.datetime | None = Non
     if profile not in (None, "draft", "final") or resolution not in (None, "source", "720") or fps not in (None, 24, 30):
         raise ExportError("Perfil, resolucion o fps no admitidos.")
     pkg = final / f"{slug}-paquete"
+    _clean_stale_staging(final)
     with tempfile.TemporaryDirectory(prefix=".export-", dir=final) as tmp:
         stage = Path(tmp)
         movie = stage / "new.mp4"
@@ -71,21 +72,19 @@ def export_project(proj_dir, approved: bool, now: datetime.datetime | None = Non
         else:
             shutil.copyfile(draft, movie)
         _write_package(proj, stage / "package")
-        archived = None
-        moved_pkg = installed_movie = installed_pkg = False
+        archived = archived_pkg = None
+        installed_movie = installed_pkg = False
+        old = final / "_anteriores"
         try:
             if target.exists():
-                old = final / "_anteriores"
                 old.mkdir(exist_ok=True)
-                archived = safe_join(old, f"{slug}-{stamp}.mp4")
-                n = 1
-                while archived.exists():
-                    archived = safe_join(old, f"{slug}-{stamp}-{n}.mp4")
-                    n += 1
+                archived = _free_name(old, f"{slug}-{stamp}", ".mp4")
                 os.rename(target, archived)
             if pkg.exists():
-                os.rename(pkg, stage / "previous-package")
-                moved_pkg = True
+                # Q-10: the previous edit package is kept next to the previous video, never deleted
+                old.mkdir(exist_ok=True)
+                archived_pkg = _free_name(old, f"{slug}-{stamp}", "-paquete")
+                os.rename(pkg, archived_pkg)
             os.rename(movie, target)
             installed_movie = True
             os.rename(stage / "package", pkg)
@@ -96,16 +95,41 @@ def export_project(proj_dir, approved: bool, now: datetime.datetime | None = Non
                                                 d.get("review", {}).get("render", {}).get("encoder")})
             project.save(proj)
         except BaseException:
+            # Q-10: every restore step is tried even if an earlier one fails (e.g. a locked file)
+            steps = []
             if installed_pkg:
-                os.rename(pkg, stage / "package")
+                steps.append(lambda: os.rename(pkg, stage / "package"))
             if installed_movie:
-                target.unlink()
-            if moved_pkg:
-                os.rename(stage / "previous-package", pkg)
-            if archived and archived.exists():
-                os.rename(archived, target)
+                steps.append(target.unlink)
+            if archived_pkg is not None and archived_pkg.exists():
+                steps.append(lambda: os.rename(archived_pkg, pkg))
+            if archived is not None and archived.exists():
+                steps.append(lambda: os.rename(archived, target))
+            for step in steps:
+                try:
+                    step()
+                except OSError:
+                    pass
             raise
     return {"final": str(target), "package": str(pkg)}
+
+
+def _free_name(folder: Path, base: str, suffix: str) -> Path:
+    """folder/<base><suffix>, or <base>-<n><suffix> when taken. Never overwrites."""
+    p = safe_join(folder, f"{base}{suffix}")
+    n = 1
+    while p.exists():
+        p = safe_join(folder, f"{base}-{n}{suffix}")
+        n += 1
+    return p
+
+
+def _clean_stale_staging(final: Path) -> None:
+    """Q-10: a crashed export leaves final/.export-* (a full copy of the video). Only real folders with that prefix,
+    never links; the project is reserved (busy_projects), so no export of it is running now."""
+    for p in final.iterdir():
+        if p.name.startswith(".export-") and not is_reparse(p) and p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
 
 
 def _write_package(proj, pdir: Path) -> Path:

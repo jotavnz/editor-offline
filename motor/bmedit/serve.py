@@ -330,7 +330,9 @@ class Server:
 
     def m_perf_table(self, p):
         from . import enhance_ai
-        available = enhance_ai.available()
+        st = perf.load_settings()
+        # Q-1: the optional Real-ESRGAN exe only runs (GPU probe) once the person has switched Calidad maxima on
+        available = enhance_ai.available(probe_gpu=bool(st.get("upscale") or st.get("interpolate")))
         quality = dict(available, estimate_upscale_s=enhance_ai.estimate(60, 30),
                        estimate_interpolate_s=enhance_ai.estimate(60, 30, upscale=False, interpolate=True),
                        estimate_both_s=enhance_ai.estimate(60, 30, interpolate=True))
@@ -407,7 +409,8 @@ class Server:
                 cb(stage, pct)
         cb("probe", 1)
         with tempfile.TemporaryDirectory(dir=drafts) as stage:
-            r = style_from_reference(self._workspace_clip(job.params["_clip"]), stage, progress=progress)
+            # Q-11: ref.wav and frames stay inside the workspace (this confined temp folder), never in %TEMP%
+            r = style_from_reference(self._workspace_clip(job.params["_clip"]), stage, progress=progress, work_root=stage)
             proc.check_cancel()
             sid = check_slug(r["style_id"])
             dest = safe_join(drafts, sid)

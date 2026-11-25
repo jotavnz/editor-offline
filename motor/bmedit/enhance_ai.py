@@ -198,17 +198,21 @@ def gpu_device(refresh: bool = False) -> str | None:
     return name
 
 
-def available() -> dict:
-    """What can run now: {"upscale": bool, "interpolate": bool, "gpu": str | None}."""
-    gpu = gpu_device()
-    out = {"gpu": gpu, "upscale": False, "interpolate": False}
-    if gpu:
-        for k, fn in (("upscale", locate_esrgan), ("interpolate", locate_rife)):
-            try:
-                fn()
-                out[k] = True
-            except (EnhanceError, OSError):
-                pass
+def available(probe_gpu: bool = False) -> dict:
+    """What can run: {"upscale": bool, "interpolate": bool, "gpu": str | None}.
+    By default only files and SHA-256 are checked (nothing is executed: security sign-off Q-1). `probe_gpu=True` (the
+    person switched Calidad maxima on) also runs the 32x32 Real-ESRGAN probe once per process to learn the GPU."""
+    out = {"gpu": _GPU.get("d"), "upscale": False, "interpolate": False}
+    for k, fn in (("upscale", locate_esrgan), ("interpolate", locate_rife)):
+        try:
+            fn()
+            out[k] = True
+        except (EnhanceError, OSError):
+            pass
+    if probe_gpu and (out["upscale"] or out["interpolate"]):
+        out["gpu"] = gpu_device()
+    if (probe_gpu or "d" in _GPU) and not out["gpu"]:
+        out["upscale"] = out["interpolate"] = False   # probed: no usable Vulkan GPU
     return out
 
 

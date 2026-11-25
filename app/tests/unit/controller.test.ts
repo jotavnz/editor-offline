@@ -411,7 +411,10 @@ describe('buildEngineSpec', () => {
     writeFileSync(path.join(res, 'python', 'python.exe'), '')
     writeFileSync(path.join(res, 'bin', 'ffmpeg.exe'), '')
     writeFileSync(path.join(res, 'motor', 'bmedit_cli.py'), '')
-    const prod = buildEngineSpec({ localAppData: lad, appPath: path.join(res, 'app.asar'), packaged: true, env, resourcesPath: res })
+    mkdirSync(path.join(res, 'installer'), { recursive: true })
+    writeFileSync(path.join(res, 'installer', 'layout.json'), JSON.stringify({ schema: 'bmedit.layout/1', data: 'programdata' }))
+    const pd = path.join(base, 'ProgramData')
+    const prod = buildEngineSpec({ localAppData: lad, appPath: path.join(res, 'app.asar'), packaged: true, env: { ...env, PROGRAMDATA: pd }, resourcesPath: res })
     expect(prod.args).not.toContain('--dev')
     expect(prod.env['BMEDIT_IPC_FAKE_ASR']).toBeUndefined() // the test backend can never be switched on in a packaged app
     expect(prod.command).toBe(path.join(res, 'python', 'python.exe'))
@@ -420,8 +423,17 @@ describe('buildEngineSpec', () => {
     expect(prod.cwd).toBe(path.join(res, 'motor'))
     expect(prod.env['BMEDIT_WHISPER_CPP']).toBe(path.join(res, 'bin', 'whisper-vulkan'))
     expect(prod.env['BMEDIT_DEEPFILTER']).toBe(path.join(res, 'bin', 'deep-filter-0.5.6-x86_64-pc-windows-msvc.exe'))
-    expect(prod.env['BMEDIT_WHISPER_MODEL']).toBe(path.join(inst, 'packs', 'models', 'ggml-medium.bin'))
-    expect(prod.env['BMEDIT_LIBRARY']).toBe(path.join(inst, 'packs', 'library'))
+    // models and the shared library: read-only data folder in ProgramData (ADR-017), shared by every version
+    expect(prod.env['BMEDIT_WHISPER_MODEL']).toBe(path.join(pd, 'BMEdit', 'models', 'ggml-medium.bin'))
+    expect(prod.env['BMEDIT_FASTER_WHISPER_DIR']).toBe(path.join(pd, 'BMEdit', 'models'))
+    expect(prod.env['BMEDIT_LIBRARY']).toBe(path.join(pd, 'BMEdit', 'library'))
+    // optional max-quality tools ship inside resources\bin (covered by the firewall group)
+    expect(prod.env['BMEDIT_REALESRGAN']).toBe(path.join(res, 'bin', 'realesrgan'))
+    expect(prod.env['BMEDIT_RIFE']).toBe(path.join(res, 'bin', 'rife'))
+    // per-user test build: data next to the install, never ProgramData
+    writeFileSync(path.join(res, 'installer', 'layout.json'), JSON.stringify({ schema: 'bmedit.layout/1', data: 'install' }))
+    const user = buildEngineSpec({ localAppData: lad, appPath: path.join(res, 'app.asar'), packaged: true, env: { ...env, PROGRAMDATA: pd }, resourcesPath: res })
+    expect(user.env['BMEDIT_LIBRARY']).toBe(path.join(inst, 'data', 'library'))
     expect(prod.env['PATH']).toBeUndefined()
     expect([prod.command, prod.cwd, ...prod.args, ...Object.entries(prod.env).filter(([k]) => k.startsWith('BMEDIT_')).map(([, v]) => v)].some((v) => v.startsWith(lad))).toBe(false) // nothing from the developer layout
     expect(dev.env['BMEDIT_LIBRARY']).toBeUndefined() // dev never gets the packaged variables
@@ -431,6 +443,20 @@ describe('buildEngineSpec', () => {
     expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {} })).toThrow(/recursos/)
     expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {}, resourcesPath: 'resources' })).toThrow(/recursos/)
     expect(() => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env: {}, resourcesPath: path.join(base, 'no-instalado') })).toThrow(/falta/)
+  })
+
+  it('packaged: refuses a missing, unknown or tampered layout and a relative ProgramData', () => {
+    const res = path.join(base, 'layout-test', 'resources')
+    mkdirSync(path.join(res, 'installer'), { recursive: true })
+    const go = (env: Record<string, string>): unknown => buildEngineSpec({ localAppData: undefined, appPath: base, packaged: true, env, resourcesPath: res })
+    const pd = path.join(base, 'ProgramData')
+    expect(() => go({ PROGRAMDATA: pd })).toThrow(/distribucion/)
+    for (const bad of ['{', JSON.stringify({ schema: 'bmedit.layout/1', data: path.join(base, 'otra') }), JSON.stringify({ data: 'programdata' })]) {
+      writeFileSync(path.join(res, 'installer', 'layout.json'), bad)
+      expect(() => go({ PROGRAMDATA: pd })).toThrow(/distribucion/)
+    }
+    writeFileSync(path.join(res, 'installer', 'layout.json'), JSON.stringify({ schema: 'bmedit.layout/1', data: 'programdata' }))
+    expect(() => go({ PROGRAMDATA: 'ProgramData' })).toThrow(/ProgramData/)
   })
 
   it('fails loudly when a piece is missing or LOCALAPPDATA is not absolute', () => {
