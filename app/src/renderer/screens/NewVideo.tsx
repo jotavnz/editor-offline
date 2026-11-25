@@ -55,6 +55,7 @@ export function NewVideoScreen(p: {
   const [format, setFormat] = useState('')
   const [system, setSystem] = useState<SystemInfo | null>(null)
   const [mode, setMode] = useState('')
+  const [assist, setAssist] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<Err>(null)
   const ownerWord = p.workspace.kind === 'office' ? 'Marca' : 'Cliente'
@@ -139,7 +140,7 @@ export function NewVideoScreen(p: {
     const names = videoNames(slug, clips.length)
     const started: StartedJob[] = []
     for (const [i, c] of clips.entries()) {
-      const r = await window.bmedit.startAuto({ clip_id: c.clip_id, owner, name: names[i]!, style: styleId, format, ...(mode ? { mode: mode as never } : {}) })
+      const r = await window.bmedit.startAuto({ clip_id: c.clip_id, owner, name: names[i]!, style: styleId, format, ...(mode ? { mode: mode as never } : {}), ...(assist ? { assist: true } : {}) })
       if (!r.ok) {
         setStartError(r.error)
         break
@@ -333,16 +334,18 @@ export function NewVideoScreen(p: {
               <div className="note">Cambia si se usa la tarjeta de video o el procesador. Puedes dejarlo como está.</div>
             </div>
           </div>
-          <div className="modes" role="group" aria-label="Cómo trabajar">
-            <div className="mode on" data-testid="mode-auto">
+          <fieldset className="modes" aria-label="Cómo trabajar">
+            <label className={`mode${assist ? '' : ' on'}`} data-testid="mode-auto">
+              <input type="radio" name="edit-mode" className="sr" checked={!assist} onChange={() => setAssist(false)} data-testid="mode-auto-radio" />
               <b>Automático · recomendado</b>
               <span className="muted">El programa edita con las reglas del estilo y te entrega un borrador. La revisión final siempre es tuya.</span>
-            </div>
-            <div className="mode off" aria-disabled="true">
+            </label>
+            <label className={`mode${assist ? ' on' : ''}`} data-testid="mode-assisted">
+              <input type="radio" name="edit-mode" className="sr" checked={assist} onChange={() => setAssist(true)} data-testid="mode-assisted-radio" />
               <b>Asistido</b>
-              <span className="muted">Tú decides los cortes leyendo la transcripción. Llega en la Fase 3.</span>
-            </div>
-          </div>
+              <span className="muted">Tú decides los cortes leyendo la transcripción: muletillas y repeticiones quedan marcadas como dudosas en el editor; los silencios sí se quitan.</span>
+            </label>
+          </fieldset>
         </section>
       ) : null}
 

@@ -161,6 +161,12 @@ test('wizard -> processing: stages with live progress, device and time; the clip
   await expect(page.getByTestId('style-select')).toHaveValue('base-barketing')
   await expect(page.getByTestId('mode-select')).not.toHaveValue('')
   await expect(page.getByTestId('start-why')).toHaveCount(0)
+  // 3.6: Automático / Asistido is a real choice now; this flow stays automatic
+  await expect(page.getByTestId('mode-auto-radio')).toBeChecked()
+  await page.getByTestId('mode-assisted').click()
+  await expect(page.getByTestId('mode-assisted-radio')).toBeChecked()
+  await page.getByTestId('mode-auto').click()
+  await expect(page.getByTestId('mode-auto-radio')).toBeChecked()
   await shot('03c-nuevo-video-estilo.png')
   await page.getByTestId('start-auto').click()
 

@@ -84,7 +84,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
              model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
              report: bool = True, progress=None, reuse: project.Project | None = None, hook_source: str | None = None,
-             exact=None) -> dict:
+             exact=None, assist: bool = False) -> dict:
     t_all = time.perf_counter()
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
@@ -105,7 +105,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
     if exact is not None and reuse is None:
         raise ValueError("la vista exacta necesita un proyecto con borrador")
     prev_status = reuse.data["status"] if reuse is not None else None
-    proj = reuse if reuse is not None else project.create_project(ws, owner_slug, slug, fmt, style.id, style.version, today=today)
+    proj = reuse if reuse is not None else project.create_project(ws, owner_slug, slug, fmt, style.id, style.version,
+                                                                   mode="assisted" if assist else "auto", today=today)
+    assisted = assist or proj.data.get("mode") == "assisted"
     d = proj.data
     previous = copy.deepcopy(d) if reuse is not None else None
     prior_proposals = list(d.get("proposals", [])) if reuse is not None else []
@@ -205,7 +207,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                 ri = edit_mod.render_inputs(proj)
                 manual, protect = ri["removals"], ri["protect"]
             plan_args = (dur, silences, words, cues, style.data["silence"], style.data.get("fillers", []))
-            plan_kw = {"enable": bool(fcfg.get("cuts", True) and has_audio), "fps": src.get("fps")}
+            plan_kw = {"enable": bool(fcfg.get("cuts", True) and has_audio), "fps": src.get("fps"), "assist": assisted}
             plan = cuts.plan_cuts(*plan_args, **plan_kw, extra_removals=accepted + manual, protect=protect)
             # the plan WITHOUT the person's cuts and restores: the editor recomposes the keep from it at every edit
             base_plan = cuts.plan_cuts(*plan_args, **plan_kw, extra_removals=accepted) if (manual or protect) else plan

@@ -90,9 +90,14 @@ export function ProcessingView(p: {
           </button>
         ) : null}
         {job.state === 'done' && job.project_id ? (
-          <a className="btn pri" href={`#/proyecto/${job.project_id}`} data-testid="view-review">
-            Ver revisión
-          </a>
+          <>
+            <a className="btn" href={`#/proyecto/${job.project_id}/editar`} data-testid="view-editor">
+              Corregir en el editor
+            </a>
+            <a className="btn pri" href={`#/proyecto/${job.project_id}`} data-testid="view-review">
+              Ver revisión
+            </a>
+          </>
         ) : null}
       </div>
       <Stepper current={job.state === 'done' ? 3 : 2} />

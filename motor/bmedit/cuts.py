@@ -199,7 +199,7 @@ def split_long(segs, words, max_hold: float) -> list:
 
 
 def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True, fps=None,
-              extra_removals=(), protect=()) -> dict:
+              extra_removals=(), protect=(), assist: bool = False) -> dict:
     """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason","confidence"}...], "proposals": [...]}.
     Cuts are the removed spans. With word times, fillers and repeated takes come from `fillers.analyze`
     (context rules, reason and confidence per decision): only those at or above APPLY_THRESHOLD are applied;
@@ -213,6 +213,8 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
     if words:
         decisions = fl.analyze(words, fillers)
         removals, prop = fl.split_actions(decisions)
+        if assist:   # Phase 3 (3.6) Assisted mode: fillers and retakes are only proposed; the person decides each one
+            prop, removals = list(removals) + list(prop), []
         proposals = [{"kind": d["kind"], "start": round(d["start"], 3), "end": round(d["end"], 3), "reason": d["why"],
                       "confidence": d["confidence"]} for d in prop
                      if not any(d["start"] >= r["start"] and d["end"] <= r["end"] for r in removals)]

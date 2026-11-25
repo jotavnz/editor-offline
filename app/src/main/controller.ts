@@ -187,7 +187,7 @@ export class Controller {
         }
         this.openWorkspace = { workspace_id: r['workspace_id'], kind: r['kind'], label: r['label'], owners: r['owners'] }
         this.d.media.setRoot(r['root']) // the root stays in main; the renderer gets ids only
-        return { ...this.openWorkspace }
+        return { ...this.openWorkspace, ...(r['recovered'] ? { recovered: r['recovered'] } : {}) }
       }
       case 'workspace.pickRoot':
         return this.pickRoot(params['kind'])

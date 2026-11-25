@@ -108,7 +108,8 @@ SCHEMAS = {
         kind={"enum": ["auto"]},
         source=_obj(["kind"], kind={"enum": ["file", "test_clip"]}, path={"type": "string", "minLength": 1, "maxLength": 1024}),
         owner=SLUG, name=SLUG, style=SLUG, format=SLUG,
-        hook_text={"type": "string", "maxLength": 200}, gpu={"type": "boolean"}, mode={"enum": list(perf.MODES)}),
+        hook_text={"type": "string", "maxLength": 200}, gpu={"type": "boolean"}, mode={"enum": list(perf.MODES)},
+        assist={"type": "boolean"}),
     "job.cancel": _obj(["job_id"], job_id=JOB_ID),
     "job.list": EMPTY,
     "project.list": EMPTY,
@@ -174,6 +175,7 @@ class Server:
         self.exporting = 0            # S-4: exports in flight; the workspace cannot change meanwhile
         self.stopping = False
         self.busy_projects: set[str] = set()
+        self.busy_kind: dict = {}     # project id -> the threaded method that holds it (edits wait only for an export)
         self.methods = {
             "hello": (self.m_hello, False), "system.info": (self.m_system_info, True), "settings.get": (self.m_settings_get, False),
             "perf.table": (self.m_perf_table, True),
@@ -270,6 +272,7 @@ class Server:
                         self.in_flight.discard(rid)
                         return self.error(rid, "E_BUSY", "el proyecto esta ocupado")
                     self.busy_projects.add(params["project_id"])
+                    self.busy_kind[params["project_id"]] = method
             t = threading.Thread(target=self._dispatch, args=(rid, method, fn, params), daemon=True)
             self.threads.append(t)
             t.start()
@@ -292,6 +295,7 @@ class Server:
                 self.in_flight.discard(rid)
                 if method in ("project.export", "project.proxy", "project.exact"):
                     self.busy_projects.discard(params["project_id"])
+                    self.busy_kind.pop(params["project_id"], None)
 
     def shutdown(self):
         with self.lock:
@@ -425,8 +429,41 @@ class Server:
             self.projects = {}
         base = self.ws.root / self.ws.owners_dir
         owners = [d.name for d in sorted(base.iterdir()) if d.is_dir() and not is_reparse(d) and _is_slug(d.name)] if base.is_dir() else []
+        recovered = self._recover_interrupted()
         # `root` is for the app's main process only (it confines bmedit-media://); the preload never forwards it.
-        return {"workspace_id": w["id"], "kind": w["kind"], "label": w["label"], "root": str(self.ws.root), "owners": owners}
+        return {"workspace_id": w["id"], "kind": w["kind"], "label": w["label"], "root": str(self.ws.root), "owners": owners,
+                "recovered": recovered}
+
+    def _recover_interrupted(self) -> int:
+        """Phase 3 (3.6): a project left "processing" by a close in the middle of a job (no job of this engine runs when a
+        workspace opens: workspace.open is refused while busy). The last good draft comes back (draft.prev.mp4 if the rebuild
+        had moved it away), the person's edits stay as they are in project.json, and a notice says what happened."""
+        n = 0
+        try:
+            self.scan_projects()
+        except Exception:  # noqa: BLE001 - recovery never blocks opening a workspace
+            return 0
+        for pdir in list(self.projects.values()):
+            try:
+                pr = project.load(pdir)
+            except (OSError, ValueError, schema.SchemaError):
+                continue
+            d = pr.data
+            if d.get("status") != "processing":
+                continue
+            draft, prev = pr.work / "draft.mp4", pr.work / "draft.prev.mp4"
+            if not draft.is_file() and prev.is_file() and not is_reparse(prev):
+                os.replace(prev, draft)
+            if draft.is_file():
+                d["status"] = "draft"
+                note = "El programa se cerro mientras trabajaba: se recupero el ultimo borrador. Tus ediciones estan guardadas."
+            else:
+                d["status"] = "new"
+                note = "El programa se cerro antes del primer borrador: vuelve a procesar el clip."
+            d["warnings"] = (list(d.get("warnings", [])) + [note])[-200:]
+            project.save(pr)
+            n += 1
+        return n
 
     def m_styles_list(self, p):
         ws = self.need_ws()
@@ -625,7 +662,7 @@ class Server:
                 clip = job.params["_clip"] or self._make_test_clip()
                 res = auto.run_auto(clip, job.ws, job.params["owner"], job.params["name"], job.params["format"], job.params["style"],
                                     hook_text=job.params.get("hook_text"), gpu=bool(job.params.get("gpu")), mode=job.params.get("mode"),
-                                    style=job.style, limits=self.limits, progress=cb, **kw)
+                                    assist=bool(job.params.get("assist")), style=job.style, limits=self.limits, progress=cb, **kw)
             self.scan_projects()
             summary = self._summary(project.load(res["project_dir"]), res)
             job.state, job.pct, job.step = "done", 100, "done"
@@ -881,9 +918,11 @@ class Server:
 
     # ---- Phase 3 (3.1): the corrector editor (REQ-034, REQ-081)
     def _edit_target(self, p):
+        """Edits wait for an export (it reads the project to copy it); the proxy and the exact view never write project.json, so
+        the person can keep editing while the preview is prepared."""
         pr = self.project_by_id(p["project_id"])
-        if pr.data["id"] in self.busy_projects:
-            raise RpcError("E_BUSY", "el proyecto esta ocupado")
+        if pr.data["id"] in self.busy_projects and self.busy_kind.get(pr.data["id"]) == "project.export":
+            raise RpcError("E_BUSY", "el proyecto se esta exportando: espere a que termine")
         return pr
 
     def _edit_result(self, pr, v):

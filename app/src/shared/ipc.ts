@@ -107,7 +107,9 @@ export const RENDERER_PARAMS = {
     format: slug,
     hook_text: opt(hookText),
     gpu: opt(bool),
-    mode: opt(oneOf(MODES))
+    mode: opt(oneOf(MODES)),
+    // Phase 3 (3.6): Assisted mode, fillers and retakes are only proposed (the person decides in the editor)
+    assist: opt(bool)
   }),
   'job.cancel': obj({ job_id: str({ pattern: JOB_ID }) }),
   'project.list': obj({}),
@@ -213,7 +215,7 @@ export const ENGINE_RESULT = {
   'workspace.add': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient),
   'workspace.rename': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient),
   'workspace.remove': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), closed: bool }, lenient),
-  'workspace.open': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), root: text(1000), owners: arr(slug, 500) }, lenient),
+  'workspace.open': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), root: text(1000), owners: arr(slug, 500), recovered: opt(int({ min: 0 })) }, lenient),
   'styles.list': obj(
     {
       styles: arr(
@@ -452,6 +454,8 @@ export interface OpenedWorkspace {
   kind: 'agency' | 'office'
   label: string
   owners: string[]
+  /** Phase 3 (3.6): projects left half-done by a close, recovered when the workspace opened. */
+  recovered?: number
 }
 
 export type BmEvent =
@@ -500,13 +504,13 @@ export interface BmeditApi {
   uiGet: () => Promise<Result<UiSettings>>
   uiSet: (p: { remember?: boolean; last_workspace?: UiSettings['last_workspace'] }) => Promise<Result<UiSettings>>
   stylesList: (owner?: string) => Promise<Result<{ styles: StyleItem[] }>>
-  startAutoTestClip: (p: { owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode }) => Promise<Result<{ job_id: string; state: string }>>
+  startAutoTestClip: (p: { owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode; assist?: boolean }) => Promise<Result<{ job_id: string; state: string }>>
   /** Opens the native file dialog (main process) and stages the chosen clips. */
   pickClips: () => Promise<Result<ClipsResult>>
   /** Dropped File objects: the preload turns them into paths (webUtils) and hands them to main; the page only gets clip ids back. */
   dropClips: (files: File[]) => Promise<Result<ClipsResult>>
   forgetClip: (clipId: string) => Promise<Result<{ forgotten: boolean }>>
-  startAuto: (p: { clip_id: string; owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode }) => Promise<Result<{ job_id: string; state: string }>>
+  startAuto: (p: { clip_id: string; owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode; assist?: boolean }) => Promise<Result<{ job_id: string; state: string }>>
   decideProposals: (projectId: string, decisions: Array<{ id: string; status: ProposalStatus }>) => Promise<Result<{ proposals: ProposalItem[]; needs_render: boolean }>>
   rerenderProject: (projectId: string) => Promise<Result<{ job_id: string; state: string }>>
   /** The 540p proxy of the source for the review preview (the engine builds it once). */

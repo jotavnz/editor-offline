@@ -10,7 +10,7 @@ const hue = (s: string): number => [...s].reduce((a, c) => (a * 31 + c.charCodeA
 const plural = (n: number): string => (n === 1 ? '1 video' : `${n} videos`)
 
 export function LibraryView(p: {
-  workspace: Pick<WorkspaceItem, 'label' | 'kind'>
+  workspace: Pick<WorkspaceItem, 'label' | 'kind'> & { recovered?: number }
   projects: ProjectItem[] | null
   error: Err
   filters: LibraryFilters
@@ -42,6 +42,11 @@ export function LibraryView(p: {
         </a>
       </div>
 
+      {p.workspace.recovered ? (
+        <Notice tone="warn" title={`Se recuperaron ${p.workspace.recovered} video(s) que quedaron a medias`} testId="library-recovered">
+          El programa se cerró mientras trabajaba. Volvió el último borrador y tus ediciones siguen guardadas; ábrelos para revisarlos.
+        </Notice>
+      ) : null}
       {p.error ? (
         <Notice
           tone="bad"
@@ -178,7 +183,7 @@ export function LibraryView(p: {
 }
 
 /** Container: owns the filters and the "/" shortcut; the data comes from the app (already tagged with its workspace). */
-export function LibraryScreen(p: { workspace: WorkspaceItem; projects: ProjectItem[] | null; error: Err; onRetry: () => void }) {
+export function LibraryScreen(p: { workspace: WorkspaceItem & { recovered?: number }; projects: ProjectItem[] | null; error: Err; onRetry: () => void }) {
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS)
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => setFilters(NO_FILTERS), [p.workspace.workspace_id])

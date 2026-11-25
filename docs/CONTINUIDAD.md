@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.6 (recuperación y modo Asistido)
+
+**3.6 HECHA**: un video que quedó a medias por un cierre se recupera al abrir el espacio (último borrador, ediciones intactas, aviso en la Biblioteca). Nuevo video ofrece el modo Asistido (muletillas y repeticiones quedan dudosas para decidir en el editor). Con esto las tareas del editor 3.1-3.6 están hechas. **Siguiente:** 3.E1 (motor del editor de estilos), 3.E2, 3.E3.
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.5 (OpenTimelineIO)
 
 **3.5 HECHA con salvedad**: el paquete de exportación trae `edicion.otio` (Premiere / DaVinci Resolve) y el `.srt` con las palabras corregidas. No validado con la librería oficial ni abierto en Premiere/Resolve: **pendiente que Job lo pruebe** importando `final/<video>-paquete/edicion.otio` en Resolve (Archivo → Importar → Línea de tiempo). **Siguiente:** 3.6 (recuperación y modo Asistido).
