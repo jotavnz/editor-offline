@@ -6,6 +6,7 @@ import { TopBar } from './components/TopBar'
 import { jobsReducer } from './lib/jobs'
 import { parseRoute, routeHash, routeTitle, type Route } from './lib/routes'
 import { accentFor, resolveBoot } from './lib/workspace'
+import { EditorScreen } from './screens/Editor'
 import { ExportScreen } from './screens/Export'
 import { LibraryScreen } from './screens/Library'
 import { NewVideoScreen, type StartedJob } from './screens/NewVideo'
@@ -138,7 +139,7 @@ export function App() {
 
   // ---- page chrome: accent per workspace, title and focus per screen, "?" help
   const gate = !workspaces ? 'boot' : route.name !== 'spaces' && route.name !== 'debug' && !current ? 'spaces' : route.name
-  const screenKey = gate === 'project' || gate === 'export' ? `${gate}-${(route as { id: string }).id}` : gate
+  const screenKey = gate === 'project' || gate === 'export' || gate === 'editor' ? `${gate}-${(route as { id: string }).id}` : gate
   useEffect(() => {
     document.body.dataset['ws'] = accentFor(current?.kind ?? null)
   }, [current?.kind])
@@ -267,6 +268,10 @@ export function App() {
         return <ReviewScreen key={route.id} projectId={route.id} tick={doneTick} onRerendered={onRerendered} />
       case 'export':
         return <ExportScreen key={route.id} projectId={route.id} />
+      case 'editor': {
+        const id = route.id
+        return <EditorScreen key={id} projectId={id} tick={doneTick} onRerendered={onRerendered} onReview={() => navigate({ name: 'project', id })} />
+      }
       case 'new':
         return <NewVideoScreen workspace={current} onStart={onStarted} />
       case 'processing':

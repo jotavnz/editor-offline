@@ -29,6 +29,8 @@ export function PreviewPlayer(p: {
   label: string
   /** A source time to jump to (from the contact sheet); `nonce` makes repeated jumps to the same time work. */
   seek?: { t: number; nonce: number } | null
+  /** Phase 3 (editor): the current SOURCE time, for marking in/out. */
+  onTime?: (sourceT: number) => void
 }) {
   const clipId = useId()
   const video = useRef<VideoWithRvfc>(null)
@@ -129,6 +131,11 @@ export function PreviewPlayer(p: {
     syncAfter(t)
   }
 
+  const onTime = p.onTime
+  useEffect(() => {
+    onTime?.(vt.toSource(vnow))
+  }, [vnow, vt, onTime])
+
   useEffect(() => {
     if (p.seek) seekVirtual(vt.toVirtual(p.seek.t))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a new seek arrives
@@ -161,6 +168,9 @@ export function PreviewPlayer(p: {
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault()
       seekVirtual(vnow + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 5 : 1))
+    } else if (e.key === 'j' || e.key === 'J' || e.key === 'l' || e.key === 'L') {
+      e.preventDefault() // J / L: one second back / forward (K plays or pauses, as in other editors)
+      seekVirtual(vnow + (e.key.toLowerCase() === 'l' ? 1 : -1))
     } else if (e.key === 'Home') {
       e.preventDefault()
       seekVirtual(0)

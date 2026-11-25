@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.2 (pantalla Editor)
+
+**3.2 HECHA**: pantalla Editor (desde la Revisión, «Corregir en el editor»): clic en una palabra la corta o la recupera, Mayús+clic corta un tramo, el inspector corrige una palabra sin mover tiempos, I/O + «Cortar tramo», Ctrl+Z / Ctrl+Y, vista previa que salta los cortes al instante y «Rearmar el borrador». Evidencia `docs/evidencia-3/3-2-editor.png`. Pruebas: app 202 unitarias + 68 E2E OK, empaquetado 49 OK; el motor no cambió (último verde: 360 en `8ba0a4c`). **Siguiente:** 3.3 (paneles y pistas de la línea de tiempo).
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.1 (motor del editor)
 
 **3.1 HECHA**: modelo de edición en el motor (`motor/bmedit/edit.py`; `edit.get/apply/undo/redo` en `serve`). Borrar palabras crea el corte, recuperarlas lo quita, corregir una palabra no mueve sus tiempos, 50 pasos de deshacer, conflicto por `base_rev`, y `project.rerender` rearma con todo eso. Tareas 3.1-3.6 definidas en `docs/plan/fases.md`. Pruebas: motor 360 OK, app 197 + 62 E2E OK, empaquetado 49 OK. **Siguiente:** 3.2 (pantalla Editor).

@@ -118,6 +118,9 @@ export function ReviewView(p: {
               <div className="card">
                 <div className="preview-heading pad-h">
                   <h2 className="sh">{preview ? 'Vista previa de cortes' : 'Borrador'}</h2>
+                  <a className="btn sm" href={`#/proyecto/${v.project_id}/editar`} data-testid="open-editor">
+                    Corregir en el editor
+                  </a>
                   <button type="button" className="btn sm" aria-pressed={preview} onClick={() => setPreview(!preview)} data-testid="preview-toggle">
                     {preview ? 'Ver borrador renderizado' : 'Vista previa de cortes'}
                   </button>

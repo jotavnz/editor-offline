@@ -150,6 +150,10 @@ export class Controller {
         return this.projectList(await e.request('project.list', {}, 60_000))
       case 'perf.table':
         return e.request(method, params, 60_000)
+      case 'edit.get':
+      case 'edit.apply':
+      case 'edit.undo':
+      case 'edit.redo':
       case 'settings.set':
       case 'styles.list':
       case 'job.cancel':

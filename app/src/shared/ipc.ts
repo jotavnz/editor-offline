@@ -2,7 +2,7 @@
 //   renderer --window.bmedit.<fn>--> preload --ipcRenderer.invoke('bm:<name>')--> main --validated--> bmedit serve (stdin/stdout)
 // Three layers of validators: (1) RENDERER_PARAMS: what the renderer may ask, closed objects; (2) ENGINE_RESULT: what the engine
 // may answer (checked before anything reaches the renderer); (3) ENGINE_EVENT: engine events. The renderer handles ids, never paths.
-import { CLIP_ID, JOB_ID, ROOT_ID, SLUG, UUID, anyJson, arr, bool, int, lit, nullable, num, obj, oneOf, opt, rec, str, type V } from './validate'
+import { CLIP_ID, JOB_ID, ROOT_ID, SLUG, UUID, ValidationError, anyJson, arr, bool, int, lit, nullable, num, obj, oneOf, opt, rec, str, type V } from './validate'
 
 export const PROTOCOL = 'bmedit.ipc/1'
 export const MAX_LINE = 1_000_000
@@ -19,6 +19,19 @@ const hookText = str({ max: 200, pattern: /^[^\x00-\x08\x0b-\x1f\ud800-\udfff]*$
 export const WS_LABEL_MAX = 60
 const wsLabel = str({ min: 1, max: WS_LABEL_MAX, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]+$/u })
 const kind = oneOf(KINDS)
+// Phase 3 (3.2): one edit of the transcript. Closed: words.cut / words.restore take a range, word.text a word and its new text.
+const wordIdx = int({ min: 0, max: 200_000 })
+const editOp: V<{ op: 'words.cut' | 'words.restore'; from: number; to: number } | { op: 'word.text'; i: number; text: string }> = (x, p = '$') => {
+  const o = x as { op?: unknown }
+  if (typeof x === 'object' && x !== null && (o.op === 'words.cut' || o.op === 'words.restore'))
+    return obj({ op: oneOf(['words.cut', 'words.restore'] as const), from: wordIdx, to: wordIdx })(x, p)
+  return obj({ op: lit('word.text'), i: wordIdx, text: str({ min: 1, max: 60, pattern: /^[^\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]+$/u }) })(x, p)
+}
+const editOps = (x: unknown, p = '$') => {
+  const list = arr(editOp, 200)(x, p)
+  if (list.length === 0) throw new ValidationError(`${p}: se esperaba al menos un cambio`)
+  return list
+}
 export const PROPOSAL_STATUS = ['proposed', 'accepted', 'rejected'] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUS)[number]
 
@@ -47,6 +60,11 @@ export const RENDERER_PARAMS = {
     last_workspace: opt(nullable(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) })))
   }),
   'styles.list': obj({ owner: opt(slug) }),
+  // Phase 3 (3.2): the corrector editor. The engine owns the edits; ops are closed objects, ranges checked by the engine.
+  'edit.get': obj({ project_id: projectId }),
+  'edit.apply': obj({ project_id: projectId, base_rev: int({ min: 0, max: 1_000_000_000 }), ops: editOps }),
+  'edit.undo': obj({ project_id: projectId }),
+  'edit.redo': obj({ project_id: projectId }),
   // Clip intake (task 2.3). The renderer never holds a path: a native dialog (main) or a drop (the preload reads the path with
   // webUtils and sends it straight to main) STAGES the clip after the engine's allow-list accepted it, and the renderer gets an
   // opaque clip_id. `job.startAuto` takes that id (or the dev-only test clip), never a path.
@@ -110,6 +128,20 @@ const hookCandidates: V<Array<ReturnType<typeof hookCandidate>>> = (raw, path) =
     .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null && typeof (value as { text?: unknown }).text === 'string')
     .map((value, index) => hookCandidate(value, `${path}[${index}]`))
 const hookObj = obj({ source: opt(nullable(text(20))), text: opt(nullable(text(300))), candidates: opt(hookCandidates) }, lenient)
+export const WORD_STATES = ['kept', 'cut', 'cut_manual', 'proposed', 'restored'] as const
+export type WordState = (typeof WORD_STATES)[number]
+const editView = obj(
+    {
+      rev: int({ min: 0 }),
+      dirty: bool,
+      can_undo: bool,
+      can_redo: bool,
+      needs_render: bool,
+      keep: arr(obj({ start: num, end: num }, lenient), 5000),
+      words: arr(obj({ i: int({ min: 0 }), text: text(80), start: num, end: num, state: oneOf(WORD_STATES), edited: bool }, lenient), 200_000)
+    },
+    lenient
+  )
 const route = obj({ task: text(40), mode: text(20), wanted: text(20), device: text(20), backend: text(60), note: text(400) }, lenient)
 
 export const ENGINE_RESULT = {
@@ -222,6 +254,10 @@ export const ENGINE_RESULT = {
   'report.path': file,
   'project.export': obj({ final: file, package: file }, lenient),
   'style.fromReference': obj({ job_id: str({ pattern: JOB_ID }), state: oneOf(['queued', 'running']) }, lenient),
+  'edit.get': editView,
+  'edit.apply': editView,
+  'edit.undo': editView,
+  'edit.redo': editView,
   'style.saveDraft': obj({ style_id: slug, name: text(80), reviewed: bool, location: text(300) }, lenient)
 } as const
 
@@ -387,6 +423,10 @@ export type BmEvent =
   | { type: 'job.error'; job: string; error: { code: string; message: string } }
   | { type: 'job.cancelled'; job: string }
 
+export type EditView = Out<typeof editView>
+export type EditWord = EditView['words'][number]
+export type EditOp = { op: 'words.cut' | 'words.restore'; from: number; to: number } | { op: 'word.text'; i: number; text: string }
+
 export type ExportOptions = Omit<RendererParams<'project.export'>, 'project_id'>
 export type PerformanceTable = Out<(typeof ENGINE_RESULT)['perf.table']>
 
@@ -431,6 +471,11 @@ export interface BmeditApi {
   styleFromReference: (p: { clip_id: string; owner?: string }) => Promise<Result<{ job_id: string; state: string }>>
   /** Copies the draft into the workspace's styles, marked "sin revisar". */
   styleSaveDraft: (p: { style_id: string; owner?: string }) => Promise<Result<{ style_id: string; name: string; reviewed: boolean; location: string }>>
+  /** Phase 3 (3.2): the corrector editor. Every change is saved by the engine at once; base_rev detects a stale view. */
+  editGet: (projectId: string) => Promise<Result<EditView>>
+  editApply: (projectId: string, baseRev: number, ops: EditOp[]) => Promise<Result<EditView>>
+  editUndo: (projectId: string) => Promise<Result<EditView>>
+  editRedo: (projectId: string) => Promise<Result<EditView>>
   /** Single event channel. Returns the unsubscribe function. The event object of Electron never reaches the page. */
   onEvent: (cb: (e: BmEvent) => void) => () => void
 }

@@ -195,6 +195,8 @@ Pruebas: borrar frase = corte; corregir "rasasi" sin cambiar tiempos; mover y qu
 
 Estado 3.1 (2026-11-25): HECHA. `motor/bmedit/edit.py` (ediciones en `project.json` → `edits`, historial aparte), `cuts.plan_cuts(protect=...)`, `auto.run_auto` rearma con las ediciones y guarda el plan automático (`base_keep`) para recomponer la vista previa; `serve`: `edit.get/apply/undo/redo` (`E_EDIT`, `E_CONFLICT`), `needs_render` incluye ediciones sin rearmar. Pruebas: `tests/test_edit.py` (12) y `tests/test_edit_serve.py` (pasada real, rearmado más corto, palabra corregida en `subs.ass`).
 
+Estado 3.2 (2026-11-25): HECHA. Pantalla Editor (`app/src/renderer/screens/Editor.tsx`, ruta `#/proyecto/<id>/editar`, botón «Corregir en el editor» en la Revisión): transcripción con estados (se queda, cortada por el programa, cortada por ti, dudosa, recuperada, corregida), clic corta o recupera, Mayús+clic corta un tramo, inspector para corregir una palabra (una sola palabra; los tiempos no cambian), vista previa sobre el proxy que salta los cortes al instante, I/O + «Cortar tramo», J/K/L en el reproductor, Ctrl+Z / Ctrl+Y, guardado inmediato en el motor (cola en orden con la última revisión), «Rearmar el borrador» y «Revisar y exportar». IPC cerrado `edit.get/apply/undo/redo`. Pruebas: 5 unitarias nuevas, 6 E2E con el motor real (`tests/e2e/editor.spec.ts`). Evidencia: `docs/evidencia-3/3-2-editor.png`. Pendiente para 3.3: las pistas de la línea de tiempo del boceto (subtítulos, textos, sonidos) y las pestañas del inspector.
+
 ### Espacios de trabajo desde la app, dentro de la Fase 3
 | # | Tarea | Aceptación |
 |---|---|---|

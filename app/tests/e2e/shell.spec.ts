@@ -97,7 +97,7 @@ test('renderer has no Node, no ipcRenderer, only the concrete typed API', async 
   expect(r).toEqual({
     require: 'undefined',
     process: 'undefined',
-    keys: ['cancelJob', 'chooseHook', 'decideProposals', 'dropClips', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'perfTable', 'pickClips', 'ping', 'projectGet', 'projectProxy', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'styleFromReference', 'styleSaveDraft', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceAdd', 'workspaceOpen', 'workspacePickRoot', 'workspaceRemove', 'workspaceRename', 'workspacesList'],
+    keys: ['cancelJob', 'chooseHook', 'decideProposals', 'dropClips', 'editApply', 'editGet', 'editRedo', 'editUndo', 'engineStatus', 'exportProject', 'forgetClip', 'onEvent', 'perfTable', 'pickClips', 'ping', 'projectGet', 'projectProxy', 'projectsList', 'reportPath', 'rerenderProject', 'settingsGet', 'settingsSet', 'startAuto', 'startAutoTestClip', 'styleFromReference', 'styleSaveDraft', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceAdd', 'workspaceOpen', 'workspacePickRoot', 'workspaceRemove', 'workspaceRename', 'workspacesList'],
     ipc: 'undefined'
   })
 })

@@ -27,3 +27,14 @@ describe('hash routes', () => {
     }
   })
 })
+
+describe('editor route (3.2)', () => {
+  it('parses and builds #/proyecto/<id>/editar; a bad id falls back to the library', async () => {
+    const { parseRoute, routeHash, routeTitle } = await import('../../src/renderer/lib/routes')
+    const id = '3f2b8c1e-5d4a-4e6b-9a7c-1d2e3f4a5b6c'
+    expect(parseRoute(`#/proyecto/${id}/editar`)).toEqual({ name: 'editor', id })
+    expect(routeHash({ name: 'editor', id })).toBe(`#/proyecto/${id}/editar`)
+    expect(routeTitle({ name: 'editor', id })).toBe('Editor · Editor de video')
+    expect(parseRoute('#/proyecto/../editar')).toEqual({ name: 'library' })
+  })
+})
