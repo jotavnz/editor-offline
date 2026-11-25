@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): revisión de seguridad de la Fase 3
+
+`security-guardian` revisó 3.1-3.6 y 3.E1: aprobado con cambios. F3-01..F3-06 cerrados (detalle en `docs/plan/fases.md`); F3-07 y F3-08 (Bajos) pendientes. Ojo para Job: `edicion.otio` ahora apunta al clip de forma relativa (`../../raw/...`); si Resolve o Premiere no lo encuentran al importar, se reenlaza una vez.
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.E1 (motor del editor de estilos)
 
 **3.E1 HECHA**: duplicar, validar por campo, guardar con versión e historial, volver a una versión anterior (`motor/bmedit/style_edit.py`). **Siguiente:** 3.E2 (formulario generado del esquema en la pantalla Estilos), luego 3.E3 (`.bmstyle`).

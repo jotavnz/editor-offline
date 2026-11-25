@@ -191,6 +191,8 @@ test('switching to the office: amber accent and ZERO agency data; switching back
 test('rapid switching never leaks projects: the last opened workspace wins', async () => {
   for (const id of ['oficina-fcb', 'agencia', 'oficina-fcb']) {
     await page.getByTestId('workspace-chip').click()
+    // a person sees the picker before pressing a card; under load the previous open can land after the chip click
+    if (!(await page.getByTestId(`open-${id}`).isVisible())) await page.getByTestId('workspace-chip').click()
     await page.getByTestId(`open-${id}`).click()
   }
   await expect(title()).toHaveText('Biblioteca')

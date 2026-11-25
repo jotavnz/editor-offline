@@ -50,6 +50,15 @@ def _enhance_draft(proj, mode, settings, source, warnings, decisions, out_durati
 MAX_WORDS_JSON = 20_000_000
 
 
+def _exact_dir(proj):
+    """F3-04: the exact view writes into work/exact/; a link or junction there would divert the files out of the project."""
+    ex = proj.work / "exact"
+    if os.path.lexists(ex) and is_reparse(ex):
+        raise ValueError("la carpeta work/exact es un enlace o union: no se usa")
+    ex.mkdir(exist_ok=True)
+    return ex
+
+
 def _load_cached_words(path) -> dict:
     """P-9 (1): the transcript a re-render reuses is a local file; cap its size and check its shape before using it."""
     if path.stat().st_size > MAX_WORDS_JSON:
@@ -348,8 +357,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         if exact is not None:
             t0 = max(0.0, min(float(exact[0]), max(0.0, out_dur - 0.2)))
             span = max(0.2, min(float(exact[1]), 5.0, out_dur - t0))
-            ex_dir = proj.work / "exact"
-            ex_dir.mkdir(exist_ok=True)
+            ex_dir = _exact_dir(proj)
             with limits.slot("export"):
                 xinfo = render.render_draft(src_path, ex_dir, keep, zp, w, h, style.data["canvas"]["fps"], has_audio,
                                             style.data["audio"]["lufs"], style.data["audio"]["true_peak"], ass_text, fonts,

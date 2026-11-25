@@ -124,6 +124,22 @@ def _write_json_atomic(path: Path, data) -> None:
         raise
 
 
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=".style-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _history(pack: Path) -> Path:
     h = pack / HISTORY_DIR
     if os.path.lexists(h) and is_reparse(h):
@@ -132,7 +148,7 @@ def _history(pack: Path) -> Path:
     return h
 
 
-def save(ws, style_id: str, base_version: str, data, owner: str | None = None, now=None) -> dict:
+def save(ws, style_id: str, base_version: str, data, owner: str | None = None, now=None, mark_reviewed: bool = False) -> dict:
     st, editable = open_pack(ws, style_id, owner)
     if not editable:
         raise StyleEditError("los estilos incluidos en el programa no se editan: duplique este estilo y edite la copia")
@@ -144,7 +160,15 @@ def save(ws, style_id: str, base_version: str, data, owner: str | None = None, n
     new["version"] = _bump(st.version)
     new["scope"] = st.data.get("scope", ws.kind)
     prov = dict(new.get("provenance") or {})
-    prov["review"] = REVIEWED
+    # F3-05: the review mark is a decision, never a side effect of saving: it changes only when asked (mark_reviewed); otherwise
+    # the stored value stays, whatever the incoming document says
+    current = (st.data.get("provenance") or {}).get("review")
+    if mark_reviewed:
+        prov["review"] = REVIEWED
+    elif current is not None:
+        prov["review"] = current
+    else:
+        prov.pop("review", None)
     prov["saved"] = (now or datetime.datetime.now()).isoformat(timespec="seconds")
     new["provenance"] = prov
     errs = field_errors(new)
@@ -152,9 +176,12 @@ def save(ws, style_id: str, base_version: str, data, owner: str | None = None, n
         raise StyleFields(errs)
     pack = st.dir
     hist = _history(pack)
+    original = (pack / "style.json").read_bytes()          # F3-06: the rollback restores exactly these bytes
     keep_old = hist / f"{st.version}.json"
-    if not keep_old.exists():
-        shutil.copyfile(pack / "style.json", keep_old)
+    if os.path.lexists(keep_old) and is_reparse(keep_old):
+        raise StyleEditError("el historial del estilo tiene un enlace: no se guarda")
+    if not os.path.lexists(keep_old):
+        keep_old.write_bytes(original)
     olds = sorted(hist.glob("*.json"), key=lambda p: p.stat().st_mtime)
     for p in olds[:-MAX_HISTORY]:
         p.unlink()
@@ -162,7 +189,7 @@ def save(ws, style_id: str, base_version: str, data, owner: str | None = None, n
     try:
         styles.load_pack(pack)            # fonts and pack rules still hold; otherwise go back to the previous version
     except styles.StyleError as e:
-        shutil.copyfile(keep_old, pack / "style.json")
+        _write_bytes_atomic(pack / "style.json", original)
         raise StyleEditError(f"el estilo no se pudo usar con esos valores: {e}")
     return {"style_id": st.id, "version": new["version"], "previous": st.version}
 
@@ -187,7 +214,7 @@ def restore(ws, style_id: str, version: str, base_version: str, owner: str | Non
     if not editable:
         raise StyleEditError("los estilos incluidos en el programa no tienen historial")
     f = st.dir / HISTORY_DIR / f"{version}.json"
-    if not f.is_file() or is_reparse(f):
+    if not f.is_file() or is_reparse(f) or f.stat().st_size > styles.MAX_STYLE_BYTES:
         raise FileNotFoundError("esa version no esta en el historial")
     data = json.loads(f.read_text(encoding="utf-8"))
     data["id"] = st.id

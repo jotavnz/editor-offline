@@ -134,7 +134,7 @@ SCHEMAS = {
     # Phase 3 (3.E1): style editor. `data` is checked against the closed style schema by style_edit (never trusted here).
     "style.get": _obj(["style_id"], style_id=SLUG, owner=SLUG),
     "style.validate": _obj(["data"], data={"type": "object"}),
-    "style.save": _obj(["style_id", "base_version", "data"], style_id=SLUG, owner=SLUG,
+    "style.save": _obj(["style_id", "base_version", "data"], style_id=SLUG, owner=SLUG, mark_reviewed={"type": "boolean"},
                        base_version={"type": "string", "pattern": r"^\d{1,4}\.\d{1,4}\.\d{1,6}\Z"}, data={"type": "object"}),
     "style.duplicate": _obj(["style_id", "new_id", "name"], style_id=SLUG, new_id=SLUG, owner=SLUG,
                             name={"type": "string", "minLength": 1, "maxLength": 80}),
@@ -467,9 +467,14 @@ class Server:
             if d.get("status") != "processing":
                 continue
             draft, prev = pr.work / "draft.mp4", pr.work / "draft.prev.mp4"
-            if not draft.is_file() and prev.is_file() and not is_reparse(prev):
+            # F3-03: draft.prev.mp4 only exists while a rebuild has not finished, so it is the good one even if a (maybe
+            # half-written) draft.mp4 is there; without it, a draft counts only if a pass had finished before (review data)
+            if prev.is_file() and not is_reparse(prev):
                 os.replace(prev, draft)
-            if draft.is_file():
+                good = True
+            else:
+                good = draft.is_file() and not is_reparse(draft) and bool(d.get("review"))
+            if good:
                 d["status"] = "draft"
                 note = "El programa se cerro mientras trabajaba: se recupero el ultimo borrador. Tus ediciones estan guardadas."
             else:
@@ -923,7 +928,8 @@ class Server:
 
     def m_style_save(self, p):
         with self.lock:
-            return style_edit.save(self.need_ws(), p["style_id"], p["base_version"], p["data"], p.get("owner"))
+            return style_edit.save(self.need_ws(), p["style_id"], p["base_version"], p["data"], p.get("owner"),
+                                   mark_reviewed=p.get("mark_reviewed") is True)
 
     def m_style_duplicate(self, p):
         with self.lock:

@@ -94,7 +94,7 @@ class Edit(unittest.TestCase):
         d["provenance"]["review"] = "sin revisar"
         (pack / "style.json").write_text(json.dumps(d), encoding="utf-8")
         self.assertFalse(E.get(self.ws, "mi-estilo")["reviewed"])
-        E.save(self.ws, "mi-estilo", "1.0.0", E.get(self.ws, "mi-estilo")["data"])
+        E.save(self.ws, "mi-estilo", "1.0.0", E.get(self.ws, "mi-estilo")["data"], mark_reviewed=True)
         self.assertTrue(E.get(self.ws, "mi-estilo")["reviewed"])
 
     def test_schema_versions(self):

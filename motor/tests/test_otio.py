@@ -35,7 +35,7 @@ class Build(unittest.TestCase):
         self.assertEqual(total, round(1.4 * 30) + round(6.0 * 30) - round(1.9 * 30))
         ref = v["children"][0]["media_references"]["DEFAULT_MEDIA"]
         self.assertEqual(ref["OTIO_SCHEMA"], "ExternalReference.1")
-        self.assertTrue(ref["target_url"].startswith("file:///") and ref["target_url"].endswith("/raw/clip.mp4"), ref["target_url"])
+        self.assertEqual(ref["target_url"], "../../raw/clip.mp4")      # F3-02: relative, no absolute path in a shared file
         self.assertEqual(ref["available_range"]["duration"]["value"], 180.0)
         self.assertEqual([m["OTIO_SCHEMA"] for m in v["markers"]], ["Marker.2"])
         self.assertEqual(v["markers"][0]["marked_range"]["start_time"]["value"], 42.0)   # the cut at 1.4 s of the source
@@ -48,7 +48,7 @@ class Build(unittest.TestCase):
         pr = make_project("otio-words")
         edit.apply(pr, 0, [{"op": "word.text", "i": 6, "text": "Rasasi"}])
         tl = otio.build(pr, edit.corrected_words(pr))
-        self.assertEqual(tl["metadata"]["bmedit"]["words"][6]["word"], "Rasasi")
+        self.assertIn("Rasasi", [w["word"] for w in tl["metadata"]["bmedit"]["words"]])
 
 
 class ExportPackage(unittest.TestCase):

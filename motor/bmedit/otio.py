@@ -40,10 +40,12 @@ def build(proj, words=None) -> dict:
         raise ValueError("el proyecto no tiene clip de origen")
     rate = float(src.get("fps") or 30.0)
     dur = float(src.get("duration") or 0.0)
-    src_path = proj.path(src["path"])
     total_f = int(round(dur * rate))
+    # F3-02: the package is meant to be shared: the source is referenced RELATIVE to final/<slug>-paquete/ (relink in the
+    # other editor if it was moved); no absolute path, user name or client folder goes in the file.
+    rel_url = "../../" + Path(src["path"]).as_posix()
     ref = _base("ExternalReference.1", Path(src["path"]).name, available_range=_range(0, total_f, rate),
-                available_image_bounds=None, target_url=src_path.resolve().as_uri())
+                available_image_bounds=None, target_url=rel_url)
     ref["metadata"] = {"bmedit": {"relative_path": src["path"], "sha256": src.get("sha256")}}
     keep = [(float(k["start"]), float(k["end"])) for k in d.get("keep", [])]
     spans = []
@@ -67,7 +69,9 @@ def build(proj, words=None) -> dict:
     hook = d.get("hook") or {}
     meta = {"bmedit": {"format": SCHEMA_VERSION, "project_id": d.get("id"), "slug": d.get("slug"), "style": d.get("style"),
                        "source_fps": rate, "hook": hook.get("text"),
-                       "words": [{"word": w["word"], "start": w["start"], "end": w["end"]} for w in (words or [])][:20000]}}
+                       # F3-02: only what stays in the video (output times), never the words that were cut on purpose
+                       "words": [{"word": w["word"], "start": w["start"], "end": w["end"]}
+                                 for w in timeline.remap_words(words or [], keep)][:20000]}}
     tl = _base("Timeline.1", str(d.get("slug") or "edicion"), global_start_time=None, tracks=stack)
     tl["metadata"] = meta
     return tl

@@ -32,6 +32,11 @@ QUALITY_IDS = ("exposure", "white_balance", "denoise", "sharpen", "stabilize", "
                "voice_denoise", "highpass", "dehum", "deesser", "level_match")
 SFX_ON = ("hook", "cut", "keyword", "number", "periodic")
 MANUAL_REASON = "corte manual de la persona"
+MAX_RUNS = 5000            # F3-01: caps on what project.json / the history may carry (they can be edited or copied by hand)
+MAX_SPANS = 500
+MAX_WORD_FIXES = 200_000
+MAX_KEEP = 5000
+MAX_INDEX = 200_000
 
 
 class EditError(ValueError):
@@ -64,15 +69,85 @@ def _raw_words(proj) -> list:
     return out
 
 
-def _edits(d) -> dict:
-    e = d.get("edits")
-    if not isinstance(e, dict):
-        e = {}
-    return {"rev": int(e.get("rev", 0)), "cut_words": [list(r) for r in e.get("cut_words", [])],
-            "restore_words": [list(r) for r in e.get("restore_words", [])], "word_text": dict(e.get("word_text", {})),
-            "restore_spans": [list(x) for x in e.get("restore_spans", [])], "sfx": [dict(x) for x in e.get("sfx", [])],
-            "quality_off": list(e.get("quality_off", [])),
-            "base_keep": e.get("base_keep"), "dirty": bool(e.get("dirty", False))}
+def _int(x, lo=0, hi=MAX_INDEX):
+    return x if isinstance(x, int) and not isinstance(x, bool) and lo <= x <= hi else None
+
+
+def _runs(raw, n=None) -> list:
+    out = []
+    for r in raw if isinstance(raw, list) else []:
+        if len(out) >= MAX_RUNS:
+            break
+        if not (isinstance(r, (list, tuple)) and len(r) == 2):
+            continue
+        a = _int(r[0])
+        b = min(r[1], MAX_INDEX) if isinstance(r[1], int) and not isinstance(r[1], bool) and r[1] >= 0 else None
+        if a is None or b is None or a > b:
+            continue
+        if n is not None:
+            if a >= n:
+                continue
+            b = min(b, n - 1)
+        out.append([a, b])
+    return out
+
+
+def _clean(e, n=None) -> dict:
+    """F3-01: only the known keys, with their types, ranges and caps; anything else is dropped (never trusted from disk)."""
+    e = e if isinstance(e, dict) else {}
+    fixes = {}
+    for k, v in (e.get("word_text") or {}).items() if isinstance(e.get("word_text"), dict) else []:
+        if len(fixes) >= MAX_WORD_FIXES:
+            break
+        if isinstance(k, str) and k.isdigit() and int(k) < (n if n is not None else MAX_INDEX):
+            try:
+                fixes[k] = _check_text(v)
+            except EditError:
+                continue
+    spans = []
+    for x in e.get("restore_spans") or [] if isinstance(e.get("restore_spans"), list) else []:
+        if len(spans) >= MAX_SPANS:
+            break
+        if isinstance(x, (list, tuple)) and len(x) == 2:
+            a, b = _num(x[0]), _num(x[1])
+            if a is not None and b is not None and 0 <= a < b:
+                spans.append([a, b])
+    sfx = []
+    for x in e.get("sfx") or [] if isinstance(e.get("sfx"), list) else []:
+        if len(sfx) >= MAX_SFX_EDITS or not isinstance(x, dict):
+            continue
+        on, t, act = x.get("on"), _num(x.get("t")), x.get("action")
+        if on not in SFX_ON or t is None or act not in ("remove", "move"):
+            continue
+        item = {"on": on, "t": t, "action": act}
+        if act == "move":
+            to = _num(x.get("to"))
+            if to is None or to < 0:
+                continue
+            item["to"] = to
+        sfx.append(item)
+    base = None
+    bk = e.get("base_keep")
+    if isinstance(bk, list) and len(bk) <= MAX_KEEP:
+        base = []
+        for k in bk:
+            s0 = _num(k.get("start")) if isinstance(k, dict) else None
+            e0 = _num(k.get("end")) if isinstance(k, dict) else None
+            if s0 is None or e0 is None or e0 < s0:
+                base = None
+                break
+            z = _num(k.get("zoom", 1.0))
+            base.append({"start": s0, "end": e0, "zoom": z if z is not None else 1.0})
+    rev = _int(e.get("rev", 0), 0, 10 ** 9)
+    return {"rev": rev or 0, "cut_words": _runs(e.get("cut_words"), n), "restore_words": _runs(e.get("restore_words"), n),
+            "word_text": fixes, "restore_spans": spans, "sfx": sfx,
+            "quality_off": sorted({q for q in (e.get("quality_off") or []) if isinstance(q, str) and q in QUALITY_IDS})
+            if isinstance(e.get("quality_off"), list) else [],
+            "base_keep": base, "dirty": e.get("dirty") is True}
+
+
+def _edits(d, n=None) -> dict:
+    return _clean(d.get("edits"), n)
 
 
 def corrected_words(proj) -> list:
@@ -83,10 +158,10 @@ def corrected_words(proj) -> list:
 
 
 # ------------------------------------------------------------------ runs and spans
-def _to_set(runs) -> set:
+def _to_set(runs, n=MAX_INDEX + 1) -> set:
     out = set()
     for a, b in runs:
-        out.update(range(int(a), int(b) + 1))
+        out.update(range(max(0, int(a)), min(int(b), n - 1) + 1))
     return out
 
 
@@ -179,7 +254,7 @@ def _load_history(proj) -> dict:
         if p.is_file() and not is_reparse(p) and p.stat().st_size < 20_000_000:
             h = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(h, dict) and isinstance(h.get("undo"), list) and isinstance(h.get("redo"), list):
-                return h
+                return {k: [_snap(_clean(x)) for x in h[k][-MAX_UNDO:] if isinstance(x, dict)] for k in ("undo", "redo")}
     except (OSError, ValueError):
         pass
     return {"undo": [], "redo": []}
@@ -258,8 +333,8 @@ def _panels(d, e) -> dict:
 
 def view(proj) -> dict:
     d = proj.data
-    e = _edits(d)
     words = _raw_words(proj)
+    e = _edits(d, len(words))
     st = _states(d, words, e)
     h = _load_history(proj)
     return {"rev": e["rev"], "dirty": e["dirty"], "can_undo": bool(h["undo"]), "can_redo": bool(h["redo"]),
@@ -323,6 +398,8 @@ def _apply_ops(d, words, e, ops) -> None:
             a, b = round(a, 3), round(b, 3)
             spans = [x for x in e["restore_spans"] if not (x[0] < b and x[1] > a)]
             if kind == "span.restore":
+                if len(spans) >= MAX_SPANS:
+                    raise EditError("demasiados tramos recuperados: rearme el borrador o deshaga alguno")
                 spans.append([a, b])
             e["restore_spans"] = sorted(spans)
         elif kind in ("sfx.remove", "sfx.restore", "sfx.move"):
@@ -365,6 +442,8 @@ def _commit(proj, e, h) -> dict:
     words = _raw_words(proj)
     dur = (d.get("sources") or [{}])[0].get("duration")
     restore = _spans(e["restore_words"], words) + [(float(a), float(b)) for a, b in e["restore_spans"]]
+    if e["base_keep"] is None:   # a history entry without its automatic plan: start from what the project keeps now
+        e["base_keep"] = copy.deepcopy(d.get("keep") or [])
     d["keep"] = compose_keep(e["base_keep"], _spans(e["cut_words"], words), restore, dur)
     d["edits"] = e
     _save_history(proj, h)
@@ -384,7 +463,7 @@ def apply(proj, base_rev: int, ops) -> dict:
     d = proj.data
     words = _raw_words(proj)
     _editable(proj, words, ops if isinstance(ops, list) else [])
-    e = _edits(d)
+    e = _edits(d, len(words))
     if base_rev != e["rev"]:
         raise Conflict("el proyecto cambio mientras tanto: se recargo la ultima version")
     before = copy.deepcopy(e)
@@ -407,13 +486,13 @@ def _snap(e) -> dict:
 def _step(proj, src: str, dst: str) -> dict:
     words = _raw_words(proj)
     _editable(proj, words)
-    e = _edits(proj.data)
+    e = _edits(proj.data, len(words))
     h = _load_history(proj)
     if not h[src]:
         raise EditError("no hay nada que deshacer" if src == "undo" else "no hay nada que rehacer")
     target = h[src].pop()
     h[dst] = (h[dst] + [_snap(e)])[-MAX_UNDO:]
-    e.update(copy.deepcopy(target))
+    e.update(_snap(_clean(target, len(words))))
     e["rev"] += 1
     e["dirty"] = True
     return _commit(proj, e, h)
