@@ -198,7 +198,8 @@ def split_long(segs, words, max_hold: float) -> list:
     return out
 
 
-def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True, fps=None) -> dict:
+def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True, fps=None,
+              extra_removals=()) -> dict:
     """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason","confidence"}...], "proposals": [...]}.
     Cuts are the removed spans. With word times, fillers and repeated takes come from `fillers.analyze`
     (context rules, reason and confidence per decision): only those at or above APPLY_THRESHOLD are applied;
@@ -219,6 +220,7 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
         removals = removal_candidates(cues, fillers) if cues else []
         for r in removals:
             r.setdefault("confidence", 0.8)
+    removals = list(removals) + [dict(x) for x in extra_removals]       # spans the person accepted (proposals)
     segs = [(s, e) for s, e in subtract(segs, removals) if e - s > 0]
     segs = snap_to_word_gaps(segs, words, removals, silences)
     segs = [(s, e) for s, e in segs if e - s >= silence_cfg["min_seg"]]

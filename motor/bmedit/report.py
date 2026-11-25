@@ -99,9 +99,14 @@ def _jpg_b64(path: Path) -> str | None:
         return None
 
 
+def contact_step(dur: float) -> float:
+    """Seconds between contact-sheet frames (3 s; longer only when the video would give more than MAX_CONTACT frames)."""
+    return max(CONTACT_EVERY_S, math.ceil(float(dur or 0) / MAX_CONTACT))
+
+
 def contact_sheet(draft: Path, outdir: Path, dur: float) -> list:
     """[(time_s, b64jpg)] every 3 s (longer step only when the video would give more than MAX_CONTACT frames)."""
-    step = max(CONTACT_EVERY_S, math.ceil(dur / MAX_CONTACT))
+    step = contact_step(dur)
     outdir.mkdir(parents=True, exist_ok=True)
     for old in outdir.glob("cs_*.jpg"):
         old.unlink()

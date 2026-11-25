@@ -18,6 +18,7 @@ import time
 
 from . import (proc, ass, cuts, highlights as hl, hooks, jobqueue, media, perf, project, quality, render, review, sfx,
                timeline, transcribe, voice, whispercpp)
+from .paths import is_reparse
 from .styles import Style, Workspace, resolve_pack
 
 PENDING_NOTE = "Pendiente en fases siguientes: vista previa con proxy y Calidad maxima."
@@ -43,7 +44,7 @@ def _prog(cb, step, device=None):
 def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id: str, *, hook_text: str | None = None,
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
              model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
-             report: bool = True, progress=None) -> dict:
+             report: bool = True, progress=None, reuse: project.Project | None = None) -> dict:
     t_all = time.perf_counter()
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
@@ -53,8 +54,12 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
     hw = perf.detect()
     mode = mode or os.environ.get("BMEDIT_MODE") or ("gpu_first" if gpu else perf.load_settings()["performance_mode"])
     routes = perf.routes(mode, hw)
-    proj = project.create_project(ws, owner_slug, slug, fmt, style.id, style.version, today=today)
+    # `reuse`: re-assemble an existing project (the person accepted or rejected proposals): same clip in raw/, the transcript
+    # of work/words.json (no second transcription), accepted proposals applied as cuts, rejected ones kept as rejected.
+    prev_status = reuse.data["status"] if reuse is not None else None
+    proj = reuse if reuse is not None else project.create_project(ws, owner_slug, slug, fmt, style.id, style.version, today=today)
     d = proj.data
+    prior_proposals = list(d.get("proposals", [])) if reuse is not None else []
     d["status"] = "processing"
     d["routing"] = {"mode": mode, "label": perf.MODE_LABELS[mode], "tasks": routes,
                     "hardware": {"cpu": hw["cpu"], "ram_gb": hw["ram_gb"], "gpus": hw["gpus"], "encoders": hw["encoders"]}}
@@ -62,7 +67,10 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
     try:
         _prog(progress, "import")
         t = time.perf_counter()
-        src = project.import_clip(proj, clip)
+        if reuse is not None:
+            src = d["sources"][0]
+        else:
+            src = project.import_clip(proj, clip)
         timings["import_probe_s"] = round(time.perf_counter() - t, 2)
         src_path = proj.path(src["path"])
         dur, has_audio = src["duration"], src.get("has_audio", False)
@@ -76,7 +84,15 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         # ---- transcription
         words, cues, brand_flags, model_label = [], [], [], None
         need_text = bool(fcfg.get("subtitles", True) or fcfg.get("cuts", True))
-        if need_text and has_audio:
+        cached = proj.work / "words.json"
+        if reuse is not None and need_text and has_audio and cached.is_file() and not is_reparse(cached):
+            _prog(progress, "transcribe", "cpu")
+            cd = json.loads(cached.read_text(encoding="utf-8"))
+            words, cues, model_label = cd["words"], cd["segments"], cd.get("model")
+            brand_flags = (d.get("transcript") or {}).get("brand_flags", [])
+            timings["transcribe_s"] = 0.0
+            timings["transcribe_reused"] = True
+        elif need_text and has_audio:
             _prog(progress, "transcribe", routes["transcribe"]["device"])
             t = time.perf_counter()
             wav = proj.work / "audio.wav"
@@ -124,8 +140,11 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         if fcfg.get("cuts", True) and has_audio:
             silences = cuts.detect_silences(src_path, pol["noise_db"], pol["detect_min"], dur)
         try:
+            accepted = [{"start": x["start"], "end": x["end"], "why": f"{x.get('kind') or 'propuesta'}: aceptada por la persona ({x['reason'][:80]})",
+                         "confidence": 1.0, "kind": x.get("kind") or "propuesta"}
+                        for x in prior_proposals if x.get("status") == "accepted"]
             plan = cuts.plan_cuts(dur, silences, words, cues, style.data["silence"], style.data.get("fillers", []),
-                                  enable=bool(fcfg.get("cuts", True) and has_audio), fps=src.get("fps"))
+                                  enable=bool(fcfg.get("cuts", True) and has_audio), fps=src.get("fps"), extra_removals=accepted)
         except cuts.NoSpeech as e:
             warnings.append(f"{e} Se conserva el clip completo.")
             plan = {"keep": [(0.0, float(dur))], "cuts": []}
@@ -137,17 +156,26 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         d["keep"] = [{"start": s, "end": e, "zoom": zp[i % len(zp)]} for i, (s, e) in enumerate(keep)]
         d["cuts"] = [{"id": f"c{i + 1}", "source": src["id"], "start": c["start"], "end": c["end"], "reason": c["reason"],
                       "confidence": c.get("confidence", 1.0), "status": "accepted"} for i, c in enumerate(plan["cuts"])]
-        d["proposals"] = [{"id": f"p{i + 1}", "source": src["id"], "kind": p["kind"], "start": p["start"], "end": p["end"],
-                           "reason": p["reason"], "confidence": p["confidence"], "status": "proposed"}
-                          for i, p in enumerate(plan.get("proposals", []))]
+        if reuse is not None:
+            d["proposals"] = prior_proposals        # the person's decisions are kept as they are (ids stay stable)
+        else:
+            d["proposals"] = [{"id": f"p{i + 1}", "source": src["id"], "kind": p["kind"], "start": p["start"], "end": p["end"],
+                               "reason": p["reason"], "confidence": p["confidence"], "status": "proposed"}
+                              for i, p in enumerate(plan.get("proposals", []))]
         decisions += [{"stage": "cuts", "kind": c.get("kind") or c["reason"].split(":")[0].split(" ")[0], "start": c["start"],
                        "end": c["end"], "reason": c["reason"], "confidence": c.get("confidence", 1.0), "status": "applied"}
                       for c in plan["cuts"]]
-        decisions += [{"stage": "cuts", "kind": p["kind"], "start": p["start"], "end": p["end"], "reason": p["reason"],
-                       "confidence": p["confidence"], "status": "proposed"} for p in plan.get("proposals", [])]
+        if reuse is not None:
+            decisions += [{"stage": "cuts", "kind": p["kind"], "start": p["start"], "end": p["end"], "reason": p["reason"],
+                           "confidence": p["confidence"], "status": {"accepted": "applied", "rejected": "rejected"}.get(p["status"], "proposed")}
+                          for p in d["proposals"] if p["status"] != "accepted"]
+        else:
+            decisions += [{"stage": "cuts", "kind": p["kind"], "start": p["start"], "end": p["end"], "reason": p["reason"],
+                           "confidence": p["confidence"], "status": "proposed"} for p in plan.get("proposals", [])]
         _log(log, f"Cortes: {len(plan['cuts'])} (propuestas: {len(d['proposals'])}); {dur:.1f} s -> {out_dur:.1f} s")
-        if d["proposals"]:
-            warnings.append(f"{len(d['proposals'])} corte(s) dudoso(s) no se aplicaron: quedan como propuestas para aprobar.")
+        pending = [x for x in d["proposals"] if x["status"] == "proposed"]
+        if pending:
+            warnings.append(f"{len(pending)} corte(s) dudoso(s) no se aplicaron: quedan como propuestas para aprobar.")
 
         # ---- hook and highlights
         owords = timeline.remap_words(words, keep)
@@ -243,11 +271,16 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         _prog(progress, "render", rt["device"])
         t = time.perf_counter()
         gpu_on = rt["device"] in ("gpu", "cpu+gpu")
+        prev_draft = proj.work / "draft.prev.mp4"
+        if reuse is not None and (proj.work / "draft.mp4").is_file():
+            os.replace(proj.work / "draft.mp4", prev_draft)
         with limits.slot("export"):
             rinfo = render.render_draft(src_path, proj.work, keep, zp, w, h, style.data["canvas"]["fps"], has_audio,
                                         style.data["audio"]["lufs"], style.data["audio"]["true_peak"], ass_text, fonts,
                                         gpu=gpu_on, fx=fx)
         timings["render_s"] = round(time.perf_counter() - t, 2)
+        if prev_draft.exists():
+            prev_draft.unlink()
         used = "cpu" if rinfo["encoder"] == "libx264" else rt["device"]
         perf.log_speed("export", used, timings["render_s"], out_dur, backend=rinfo["encoder"], note=rinfo.get("encoder_fallback", ""))
         if rinfo.get("encoder_fallback"):
@@ -295,6 +328,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         d["timings"] = timings
         d["status"] = "draft"
         project.save(proj)
+        project.write_thumbnail(proj, out_dur)
 
         timings["total_s"] = round(time.perf_counter() - t_all, 2)
         report_path = None
@@ -314,7 +348,13 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                 "timings": timings, "warnings": warnings, "keep": keep, "duration_in": dur, "duration_out": out_dur,
                 "mode": mode, "corrections_applied": applied, "sfx": len(sfx_plan["placements"])}
     except BaseException as e:
-        d["status"] = "new"
+        d["status"] = prev_status if reuse is not None else "new"
+        prev_d = proj.work / "draft.prev.mp4"
+        if reuse is not None and prev_d.exists():       # the render did not finish: the previous draft is still the draft
+            try:
+                os.replace(prev_d, proj.work / "draft.mp4")
+            except OSError:
+                pass
         d["warnings"] = list(d.get("warnings", [])) + [
             "Cancelado por la persona." if isinstance(e, proc.Cancelled) else f"Error: {type(e).__name__}: {str(e)[:300]}"]
         try:

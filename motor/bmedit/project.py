@@ -96,6 +96,22 @@ def import_clip(proj: Project, src_path) -> dict:
     return entry
 
 
+def write_thumbnail(proj: Project, dur: float) -> bool:
+    """thumbnails/poster.jpg: one frame of the draft (about 1 s in, past a fade) for the library cards. Failure is not fatal."""
+    from . import proc
+    draft = proj.work / "draft.mp4"
+    out = proj.dir / "thumbnails" / "poster.jpg"
+    try:
+        if not draft.is_file() or is_reparse(proj.dir / "thumbnails") or is_reparse(out):
+            return False
+        out.parent.mkdir(exist_ok=True)
+        r = proc.run_ffmpeg(["-y", "-loglevel", "error", "-ss", f"{min(1.0, max(0.0, float(dur) / 2)):.2f}"], [draft],
+                            ["-an", "-frames:v", "1", "-vf", "scale=270:-2", "-q:v", "5", os.fspath(out)])
+        return r.returncode == 0 and out.is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def save(proj: Project) -> None:
     schema.validate(proj.data, "project")
     tmp = proj.dir / "project.json.tmp"

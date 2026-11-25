@@ -18,6 +18,7 @@ goes through paths.py (no escape, no links). One scheduler honours "videos a la 
 from __future__ import annotations
 
 import collections
+import errno
 import json
 import os
 import re
@@ -28,7 +29,7 @@ import traceback
 from pathlib import Path
 
 from . import export as export_mod
-from . import guard, home, jobqueue, launcher, perf, proc, project, schema, styles
+from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles
 from . import paths
 from .paths import PathError, _check_segment, check_slug, is_reparse, safe_join
 
@@ -40,6 +41,10 @@ STEP_LABELS = {"queued": "En cola", "import": "Importando el clip", "transcribe"
                "quality": "Midiendo luz, color y voz", "render": "Armando el borrador", "review": "Revisando el borrador",
                "report": "Escribiendo el informe", "done": "Listo"}
 MAX_PROJECT_SCAN = 500
+MAX_QUEUE = 20            # S-6: jobs waiting; more are refused with E_BUSY
+MAX_FINISHED_JOBS = 200   # S-6: finished jobs kept in memory (job.list)
+MAX_CONTACT_FRAMES = 60
+MAX_DECISIONS = 500
 
 SLUG = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9-]{0,62}\Z"}
 UUID = {"type": "string", "pattern": r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z"}
@@ -72,6 +77,12 @@ SCHEMAS = {
     "project.get": _obj(["project_id"], project_id=UUID),
     "report.path": _obj(["project_id"], project_id=UUID),
     "project.export": _obj(["project_id", "approve"], project_id=UUID, approve={"type": "boolean"}),
+    "clip.check": _obj(["path"], path={"type": "string", "minLength": 1, "maxLength": 1024}),
+    "project.decide": _obj(["project_id", "decisions"], project_id=UUID,
+                           decisions={"type": "array", "minItems": 1, "maxItems": 200, "items": _obj(
+                               ["id", "status"], id={"type": "string", "pattern": r"^p[0-9]{1,6}\Z"},
+                               status={"enum": ["proposed", "accepted", "rejected"]})}),
+    "project.rerender": _obj(["project_id"], project_id=UUID),
 }
 
 
@@ -89,6 +100,7 @@ class _Job:
         self.thread = None
         self.step, self.pct = "queued", 0
         self.t0 = time.monotonic()
+        self.on_cancel = None     # called when the job is cancelled while still queued (restores a re-rendered project)
 
     def summary(self):
         return {"job_id": self.id, "state": self.state, "step": self.step, "pct": self.pct,
@@ -109,6 +121,7 @@ class Server:
         self.next_job = 1
         self.in_flight: set = set()
         self.threads: list = []
+        self.exporting = 0            # S-4: exports in flight; the workspace cannot change meanwhile
         self.stopping = False
         self.methods = {
             "hello": (self.m_hello, False), "system.info": (self.m_system_info, True), "settings.get": (self.m_settings_get, False),
@@ -117,6 +130,8 @@ class Server:
             "job.start": (self.m_job_start, False), "job.cancel": (self.m_job_cancel, False), "job.list": (self.m_job_list, False),
             "project.list": (self.m_project_list, False), "project.get": (self.m_project_get, False),
             "report.path": (self.m_report_path, False), "project.export": (self.m_export, True),
+            "clip.check": (self.m_clip_check, True), "project.decide": (self.m_project_decide, False),
+            "project.rerender": (self.m_project_rerender, False),
         }
 
     # ------------------------------------------------------------ output
@@ -198,7 +213,7 @@ class Server:
         except Exception as e:  # noqa: BLE001
             code, msg = _map_error(e)
             if code == "E_INTERNAL":
-                print(f"[serve] {method}: {traceback.format_exc()}", file=sys.stderr)
+                print(f"[serve] {method}: {redact(traceback.format_exc())}", file=sys.stderr)
             self.error(rid, code, msg)
         finally:
             with self.lock:
@@ -207,6 +222,9 @@ class Server:
     def shutdown(self):
         with self.lock:
             self.stopping = True
+            for j in self.queue:
+                if j.on_cancel:
+                    j.on_cancel()
             self.queue.clear()
             for j in self.running.values():
                 j.cancel.set()
@@ -243,7 +261,9 @@ class Server:
                         continue
                     found[d["id"]] = pdir
                     out.append({"project_id": d["id"], "owner": d["owner"]["slug"], "slug": d["slug"], "format": d["format"],
-                                "status": d["status"], "created": d["created"], "style": d["style"]["pack"]})
+                                "status": d["status"], "created": d["created"], "style": d["style"]["pack"],
+                                "poster": self._file_in(pdir, "thumbnails/poster.jpg"),
+                                "duration": (d.get("review", {}).get("measured", {}) or {}).get("duration")})
         self.projects = found
         return out
 
@@ -282,7 +302,7 @@ class Server:
         if w is None:
             raise RpcError("E_NOT_FOUND", "espacio desconocido")
         with self.lock:
-            if self.running or self.queue:
+            if self.running or self.queue or self.exporting:
                 raise RpcError("E_BUSY", "hay videos en proceso: espere o cancele antes de cambiar de espacio")
             self.ws = styles.Workspace(w["id"], w["kind"], Path(w["root"]))
             self.projects = {}
@@ -317,15 +337,29 @@ class Server:
             raise RpcError("E_NOT_FOUND", f"no existe {ws.owners_dir}/{p['owner']} en este espacio")
         style = styles.resolve_pack(p["style"], ws, p["owner"])
         style.format(p["format"])
+        job = self._enqueue(dict(p, _clip=clip), ws, style)
+        return {"job_id": job.id, "state": job.state}
+
+    def _enqueue(self, params, ws, style, on_cancel=None):
         with self.lock:
             if self.stopping:
                 raise RpcError("E_BUSY", "el motor se esta cerrando")
-            job = _Job(f"j{self.next_job}", dict(p, _clip=clip), ws, style)
+            if len(self.queue) >= MAX_QUEUE:      # S-6
+                raise RpcError("E_BUSY", f"hay {MAX_QUEUE} videos en cola: espere a que termine alguno")
+            job = _Job(f"j{self.next_job}", params, ws, style)
+            job.on_cancel = on_cancel
             self.next_job += 1
             self.jobs[job.id] = job
             self.queue.append(job)
         self._pump()
-        return {"job_id": job.id, "state": job.state}
+        return job
+
+    def _trim_jobs(self):
+        """S-6: keep only the last MAX_FINISHED_JOBS finished jobs (queued and running ones are never dropped)."""
+        with self.lock:
+            done = [k for k, j in self.jobs.items() if j.state in ("done", "error", "cancelled")]
+            for k in done[:max(0, len(done) - MAX_FINISHED_JOBS)]:
+                del self.jobs[k]
 
     def _pump(self):
         with self.lock:
@@ -354,14 +388,22 @@ class Server:
             if job.cancel.is_set():
                 raise proc.Cancelled()
             cb("import", 2)
-            clip = job.params["_clip"] or self._make_test_clip()
             from . import auto
             kw = {}
-            if self.dev and os.environ.get("BMEDIT_IPC_FAKE_ASR") == "1":
-                kw["backend"] = _fake_asr_backend()
-            res = auto.run_auto(clip, job.ws, job.params["owner"], job.params["name"], job.params["format"], job.params["style"],
-                                hook_text=job.params.get("hook_text"), gpu=bool(job.params.get("gpu")), mode=job.params.get("mode"),
-                                style=job.style, limits=self.limits, progress=cb, **kw)
+            fake = os.environ.get("BMEDIT_IPC_FAKE_ASR") if self.dev else None
+            if fake in ("1", "proposals"):
+                kw["backend"] = _fake_asr_backend(proposals=(fake == "proposals"))
+            if job.params.get("_rerender"):
+                pr = job.params["_rerender"]
+                dd = pr.data
+                res = auto.run_auto(None, job.ws, dd["owner"]["slug"], dd["slug"], dd["format"], dd["style"]["pack"], reuse=pr,
+                                    hook_text=(dd.get("hook") or {}).get("text") if (dd.get("hook") or {}).get("source") == "manual" else None,
+                                    style=job.style, limits=self.limits, progress=cb, **kw)
+            else:
+                clip = job.params["_clip"] or self._make_test_clip()
+                res = auto.run_auto(clip, job.ws, job.params["owner"], job.params["name"], job.params["format"], job.params["style"],
+                                    hook_text=job.params.get("hook_text"), gpu=bool(job.params.get("gpu")), mode=job.params.get("mode"),
+                                    style=job.style, limits=self.limits, progress=cb, **kw)
             self.scan_projects()
             summary = self._summary(project.load(res["project_dir"]), res)
             job.state, job.pct, job.step = "done", 100, "done"
@@ -372,19 +414,21 @@ class Server:
         except Exception as e:  # noqa: BLE001
             code, msg = _map_error(e)
             if code == "E_INTERNAL":
-                print(f"[serve] job {job.id}: {traceback.format_exc()}", file=sys.stderr)
+                print(f"[serve] job {job.id}: {redact(traceback.format_exc())}", file=sys.stderr)
             job.state = "error"
             self.emit({"event": "job.error", "job": job.id, "error": {"code": code, "message": msg}})
         finally:
             proc.set_cancel_token(None)
             with self.lock:
                 self.running.pop(job.id, None)
+            self._trim_jobs()
             self._pump()
 
     def _summary(self, pr, res):
         d = pr.data
         return {"project_id": d["id"], "status": d["status"], "owner": d["owner"]["slug"], "slug": d["slug"],
                 "report": self.rel(pr.dir / "informe.html") if res.get("report") else None,
+                "fallbacks": _fallbacks(res["warnings"]),
                 "draft": self.rel(pr.work / "draft.mp4"), "checks": res["checks"], "warnings": res["warnings"],
                 "duration_in": res["duration_in"], "duration_out": res["duration_out"], "timings": res["timings"], "mode": res["mode"]}
 
@@ -408,6 +452,8 @@ class Server:
             if job.state == "queued":
                 self.queue.remove(job)
                 job.state = "cancelled"
+                if job.on_cancel:
+                    job.on_cancel()
                 self.emit({"event": "job.cancelled", "job": job.id})
                 return {"job_id": job.id, "state": "cancelled"}
             if job.state == "running":
@@ -424,10 +470,24 @@ class Server:
         return {"projects": self.scan_projects()}
 
     def _file(self, pr, rel):
-        p = pr.dir / rel
-        if not p.is_file() or is_reparse(p):
+        return self._file_in(pr.dir, rel)
+
+    def _file_in(self, pdir, rel):
+        p = Path(pdir) / rel
+        if not p.is_file() or is_reparse(p) or is_reparse(p.parent):
             return None
         return {"rel": self.rel(p), "abs": str(p)}
+
+    def _contact_sheet(self, pr, dur):
+        from . import report as report_mod
+        step = report_mod.contact_step(dur)
+        out = []
+        for i in range(MAX_CONTACT_FRAMES):
+            f = self._file(pr, f"work/report/cs_{i + 1:03d}.jpg")
+            if f is None:
+                break
+            out.append({"t": i * step, "file": f})
+        return out
 
     def m_project_get(self, p):
         pr = self.project_by_id(p["project_id"])
@@ -439,8 +499,17 @@ class Server:
             "keep": d.get("keep", []), "cuts": d.get("cuts", []), "proposals": d.get("proposals", []),
             "hook": d.get("hook"), "checks": d.get("review", {}).get("checks", []), "warnings": d.get("warnings", []),
             "timings": d.get("timings", {}),
+            "decisions": [x for x in d.get("decisions", []) if isinstance(x, dict)][:MAX_DECISIONS],
+            "duration_in": (d["sources"][0]["duration"] if d["sources"] else None),
+            "duration_out": (d.get("review", {}).get("measured", {}) or {}).get("duration"),
+            "routing": {"mode": (d.get("routing") or {}).get("mode"), "label": (d.get("routing") or {}).get("label"),
+                        "devices": {k: v.get("device") for k, v in ((d.get("routing") or {}).get("tasks") or {}).items()
+                                    if isinstance(v, dict)}},
+            "contact_sheet": self._contact_sheet(pr, (d.get("review", {}).get("measured", {}) or {}).get("duration") or 0.0),
+            "needs_render": _needs_render(d),
+            "fallbacks": _fallbacks(d.get("warnings", [])),
             "files": {"draft": self._file(pr, "work/draft.mp4"), "report": self._file(pr, "informe.html"),
-                      "final": self._file(pr, f"final/{d['slug']}.mp4")},
+                      "final": self._file(pr, f"final/{d['slug']}.mp4"), "poster": self._file(pr, "thumbnails/poster.jpg")},
         }
 
     def m_report_path(self, p):
@@ -452,11 +521,70 @@ class Server:
     def m_export(self, p):
         if p["approve"] is not True:
             raise RpcError("E_APPROVAL_REQUIRED", "exportar a final/ requiere la aprobacion explicita de la persona (approve: true)")
+        ws = self.need_ws()
         pr = self.project_by_id(p["project_id"])
-        with self.limits.slot("export"):
-            res = export_mod.export_project(pr.dir, approved=True)
-        return {"final": {"rel": self.rel(res["final"]), "abs": res["final"]},
-                "package": {"rel": self.rel(res["package"]), "abs": res["package"]}}
+        rel = self.rel(pr.dir)
+        safe_join(ws.root, rel + "/final")            # S-4: no link in final/ or work/ (a junction would divert the write)
+        safe_join(ws.root, rel + "/work/draft.mp4")
+        with self.lock:
+            self.exporting += 1
+        try:
+            with self.limits.slot("export"):
+                res = export_mod.export_project(pr.dir, approved=True)
+            return {"final": {"rel": self.rel(res["final"]), "abs": res["final"]},
+                    "package": {"rel": self.rel(res["package"]), "abs": res["package"]}}
+        finally:
+            with self.lock:
+                self.exporting -= 1
+
+    # ---- clip intake, proposals, re-render
+    def m_clip_check(self, p):
+        """Validates the clip a person chose (same allow-list as job.start) and probes it. Returns facts, never the path."""
+        path = _check_clip(p["path"])
+        info = media.probe_summary(path)
+        if not info.get("has_video"):
+            raise proc.MediaRejected("El archivo no tiene video: el editor necesita imagen.")
+        return {"name": os.path.basename(path)[:200], "size_bytes": os.path.getsize(path), "duration": info["duration"],
+                "w": info.get("w"), "h": info.get("h"), "fps": info.get("fps"), "has_audio": info["has_audio"]}
+
+    def m_project_decide(self, p):
+        pr = self.project_by_id(p["project_id"])
+        d = pr.data
+        with self.lock:
+            if d["status"] not in ("draft", "reviewed", "exported"):
+                raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': espere a que termine")
+            by_id = {x["id"]: x for x in d.get("proposals", [])}
+            for dec in p["decisions"]:
+                if dec["id"] not in by_id:
+                    raise RpcError("E_NOT_FOUND", f"propuesta desconocida: {dec['id']}")
+            for dec in p["decisions"]:
+                by_id[dec["id"]]["status"] = dec["status"]
+            project.save(pr)
+        return {"proposals": d.get("proposals", []), "needs_render": _needs_render(d)}
+
+    def m_project_rerender(self, p):
+        ws = self.need_ws()
+        pr = self.project_by_id(p["project_id"])
+        d = pr.data
+        with self.lock:
+            if d["status"] not in ("draft", "reviewed", "exported"):
+                raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': solo se vuelve a armar un borrador")
+            if not d["sources"] or not (pr.dir / d["sources"][0]["path"]).is_file():
+                raise RpcError("E_NOT_FOUND", "falta el clip original en raw/")
+            style = styles.resolve_pack(d["style"]["pack"], ws, d["owner"]["slug"])
+            prev = d["status"]
+            d["status"] = "processing"
+            project.save(pr)
+
+            def restore():
+                d["status"] = prev
+                project.save(pr)
+            try:
+                job = self._enqueue({"owner": d["owner"]["slug"], "name": d["slug"], "_rerender": pr}, ws, style, on_cancel=restore)
+            except RpcError:
+                restore()
+                raise
+        return {"job_id": job.id, "state": job.state}
 
 
 # ---------------------------------------------------------------- module helpers
@@ -507,7 +635,42 @@ def _check_clip(path: str) -> str:
     return path
 
 
+_ABS_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|//)[^'\"\r\n]*")
+
+
+def redact(text) -> str:
+    """S-5: an absolute path (drive, UNC) in a message becomes its file name: no folders or client names from the tree."""
+    def name(m):
+        tail = re.split(r"[\\/]+", m.group(0).rstrip("\\/"))[-1]
+        return tail[:80] or "<ruta>"
+    return _ABS_PATH.sub(name, str(text))
+
+
+def _needs_render(d) -> bool:
+    """True when a decision (accepted/rejected) is not yet reflected in the draft. Cuts are snapped to whole frames, so a
+    proposal counts as applied when most of its span (>= 60 %) lies inside the applied cuts."""
+    cuts = [(c["start"], c["end"]) for c in d.get("cuts", [])]
+    for x in d.get("proposals", []):
+        span = max(1e-6, x["end"] - x["start"])
+        covered = sum(max(0.0, min(x["end"], b) - max(x["start"], a)) for a, b in cuts)
+        if (x["status"] == "accepted") != (covered / span >= 0.6):
+            return True
+    return False
+
+
 def _map_error(e):
+    code, msg = _map_error_raw(e)
+    return code, redact(msg)[:300]
+
+
+def _fallbacks(warnings) -> list:
+    """GPU -> CPU notices the engine wrote (transcription or encoder): the person is told, the run is not stopped."""
+    return [str(w)[:200] for w in warnings if "se repitio en CPU" in str(w)]
+
+
+def _map_error_raw(e):
+    if isinstance(e, OSError) and getattr(e, "errno", None) == errno.ENOSPC:
+        return "E_DISK_FULL", "No hay espacio en el disco. Libere espacio y vuelva a intentarlo; el proyecto no se perdio."
     if isinstance(e, PathError):
         return "E_PATH", str(e)[:300]
     if isinstance(e, styles.StyleError):
@@ -529,9 +692,13 @@ def _map_error(e):
     return "E_INTERNAL", "error interno del motor (ver el registro)"
 
 
-def _fake_asr_backend(seconds=8, period=3.0, on=2.0):
-    """Dev/E2E only (needs --dev and BMEDIT_IPC_FAKE_ASR=1): words aligned with the tone bursts of the test clip."""
+def _fake_asr_backend(seconds=8, period=3.0, on=2.0, proposals=False):
+    """Dev/E2E only (needs --dev and BMEDIT_IPC_FAKE_ASR=1 or =proposals): words aligned with the tone bursts of the test
+    clip. `proposals` puts a hesitation with a comma ("este,") in the second burst: the filler rules rate it 0.7, so it is
+    a proposal for the person to accept, not an applied cut."""
     sents = [("hola", "amigos", "bienvenidos"), ("hoy", "hablamos", "de", "videos"), ("primero", "grabamos", "con", "luz")]
+    if proposals:
+        sents[1] = ("hoy", "este,", "hablamos", "de", "videos")
 
     def backend(wav, lang, prompt):
         words, segs, b, k = [], [], 0.0, 0

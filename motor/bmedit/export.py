@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from . import ass, project, timeline
-from .paths import check_slug
+from .paths import check_slug, is_reparse
 
 
 class ExportError(RuntimeError):
@@ -35,6 +35,10 @@ def export_project(proj_dir, approved: bool, now: datetime.datetime | None = Non
         raise ExportError("No hay borrador (work/draft.mp4).")
     slug = check_slug(d["slug"])
     final = proj.dir / "final"
+    # S-4: a junction or symlink in final/, work/ or the draft would divert the copy outside the project
+    for link in (proj.dir, proj.work, draft, final, final / "_anteriores", final / f"{slug}.mp4", final / f"{slug}-paquete"):
+        if is_reparse(link):
+            raise ExportError("final/ y work/ no pueden ser enlaces ni uniones: la exportacion se detuvo.")
     final.mkdir(exist_ok=True)
     target = final / f"{slug}.mp4"
     stamp = (now or datetime.datetime.now()).strftime("%y%m%d-%H%M%S")
