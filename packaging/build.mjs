@@ -32,6 +32,7 @@ const config = {
   extraResources: [
     { from: 'staging/res/python', to: 'python' },
     { from: 'staging/res/motor', to: 'motor' },
+    { from: 'staging/res/styles', to: 'styles' },
     { from: 'staging/res/bin', to: 'bin' },
     { from: 'staging/res/installer', to: 'installer' }
   ],
