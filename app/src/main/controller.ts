@@ -9,14 +9,21 @@ import {
   type OpenedWorkspace,
   type ProjectView,
   type RendererMethod,
-  type Result
+  type Result,
+  type UiSettings
 } from '../shared/ipc'
 import { ValidationError, type V } from '../shared/validate'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any -- engine results are validated by ENGINE_RESULT before use
 
+export interface UiSettingsStore {
+  get(): UiSettings
+  set(patch: Partial<UiSettings>): void
+}
+
 export interface ControllerDeps {
   engine: EngineClient
+  ui: UiSettingsStore
   media: MediaRegistry
   emit: (e: BmEvent) => void
 }
@@ -71,6 +78,12 @@ export class Controller {
     switch (method) {
       case 'engine.status':
         return this.status()
+      case 'ui.get':
+        return this.d.ui.get()
+      case 'ui.set': {
+        this.d.ui.set(params as Partial<UiSettings>)
+        return this.d.ui.get()
+      }
       case 'system.info':
       case 'settings.get':
       case 'workspace.list':

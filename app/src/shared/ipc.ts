@@ -8,6 +8,7 @@ export const PROTOCOL = 'bmedit.ipc/1'
 export const MAX_LINE = 1_000_000
 export const MODES = ['auto', 'split', 'gpu_first', 'cpu_only'] as const
 export type Mode = (typeof MODES)[number]
+const KINDS = ['agency', 'office'] as const
 
 const slug = str({ pattern: SLUG })
 const projectId = str({ pattern: UUID })
@@ -21,6 +22,12 @@ export const RENDERER_PARAMS = {
   'settings.set': obj({ performance_mode: opt(oneOf(MODES)), parallel_videos: opt(int({ min: 1, max: 3 })) }),
   'workspace.list': obj({}),
   'workspace.open': obj({ workspace_id: slug }),
+  // Local UI settings (answered by the main process, never by the engine): remember the last workspace.
+  'ui.get': obj({}),
+  'ui.set': obj({
+    remember: opt(bool),
+    last_workspace: opt(nullable(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) })))
+  }),
   'styles.list': obj({ owner: opt(slug) }),
   // The renderer can only ask for the built-in test clip for now; dropping a real file arrives with task 2.3 (path only via preload).
   'job.startAuto': obj({
@@ -74,8 +81,8 @@ export const ENGINE_RESULT = {
   ),
   'settings.get': obj({ settings, modes }, lenient),
   'settings.set': obj({ settings, modes }, lenient),
-  'workspace.list': obj({ workspaces: arr(obj({ workspace_id: slug, kind: oneOf(['agency', 'office']), label: text(80) }, lenient), 100) }, lenient),
-  'workspace.open': obj({ workspace_id: slug, kind: oneOf(['agency', 'office']), label: text(80), root: text(1000), owners: arr(slug, 500) }, lenient),
+  'workspace.list': obj({ workspaces: arr(obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80) }, lenient), 100) }, lenient),
+  'workspace.open': obj({ workspace_id: slug, kind: oneOf(KINDS), label: text(80), root: text(1000), owners: arr(slug, 500) }, lenient),
   'styles.list': obj(
     {
       styles: arr(
@@ -175,6 +182,11 @@ export type WorkspaceItem = Out<(typeof ENGINE_RESULT)['workspace.list']>['works
 export type StyleItem = Out<(typeof ENGINE_RESULT)['styles.list']>['styles'][number]
 export type ProjectItem = Out<(typeof ENGINE_RESULT)['project.list']>['projects'][number]
 
+export interface UiSettings {
+  remember: boolean
+  last_workspace: { workspace_id: string; kind: 'agency' | 'office'; label: string } | null
+}
+
 /** A project as the renderer sees it: no absolute paths; videos come as bmedit-media:// URLs, the report as a workspace-relative path. */
 export interface ProjectView {
   project_id: string
@@ -216,6 +228,8 @@ export interface BmeditApi {
   settingsSet: (p: { performance_mode?: Mode; parallel_videos?: number }) => Promise<Result<SettingsView>>
   workspacesList: () => Promise<Result<{ workspaces: WorkspaceItem[] }>>
   workspaceOpen: (workspaceId: string) => Promise<Result<OpenedWorkspace>>
+  uiGet: () => Promise<Result<UiSettings>>
+  uiSet: (p: { remember?: boolean; last_workspace?: UiSettings['last_workspace'] }) => Promise<Result<UiSettings>>
   stylesList: (owner?: string) => Promise<Result<{ styles: StyleItem[] }>>
   startAutoTestClip: (p: { owner: string; name: string; style: string; format: string; hook_text?: string; gpu?: boolean; mode?: Mode }) => Promise<Result<{ job_id: string; state: string }>>
   cancelJob: (jobId: string) => Promise<Result<{ job_id: string; state: string }>>

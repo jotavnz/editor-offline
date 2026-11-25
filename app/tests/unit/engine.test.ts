@@ -108,6 +108,27 @@ describe('EngineClient with a fake engine', () => {
     await expect(c.request('hello')).rejects.toMatchObject({ code: 'E_ENGINE_DOWN' })
   })
 
+  it('S-2: an engine that answers hello and then dies does NOT restart forever (failures are not reset by hello)', async () => {
+    const { c } = make(['--die-after-hello'], { backoffMs: [10, 10, 10], stableMs: 60_000 })
+    c.start()
+    await until(() => c.state === 'down')
+    expect(c.restarts).toBe(3) // bounded by the backoff list, then it stops and tells the person
+  })
+
+  it('S-2: after a stable period the failure counter is reset (a healthy engine that crashes once restarts again)', async () => {
+    const { c } = make([], { backoffMs: [10], stableMs: 60 })
+    c.start()
+    await until(() => c.state === 'ready')
+    await new Promise((r) => setTimeout(r, 200)) // stable for > stableMs
+    for (let round = 0; round < 2; round++) {
+      const before = c.restarts
+      await expect(c.request('project.list')).rejects.toMatchObject({ code: 'E_ENGINE_DOWN' }) // the fake engine crashes on this call
+      await until(() => c.state === 'ready' && c.restarts === before + 1)
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    expect(c.state).toBe('ready') // with backoffMs of 1 entry it would be down if the counter were never reset
+  })
+
   it('a command that does not exist ends in down, not in a hang', async () => {
     const { c } = make([], { command: path.join(__dirname, 'no-such-engine.exe'), backoffMs: [10] })
     c.start()

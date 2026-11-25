@@ -56,12 +56,16 @@ test.beforeAll(async () => {
   const env = { ...process.env, BMEDIT_HOME: home, BMEDIT_IPC_FAKE_ASR: '1' } as Record<string, string>
   delete env['ELECTRON_RENDERER_URL']
   delete env['ELECTRON_RUN_AS_NODE']
-  app = await electron.launch({ args: ['.'], cwd: appDir, env })
+  app = await electron.launch({ args: ['.', `--user-data-dir=${path.join(base, 'userdata')}`], cwd: appDir, env })
   mainPid = await app.evaluate(() => process.pid)
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
   page.on('pageerror', (e) => consoleErrors.push(String(e)))
   await page.reload()
+  // the debug panel lives on the dev-only route (the engine reports dev=true in the unpackaged app)
+  await expect(page.getByTestId('screen-title')).toHaveText('¿En qué espacio vas a trabajar?', { timeout: 60_000 })
+  await page.evaluate(() => (location.hash = '#/debug'))
+  await expect(page.getByTestId('debug-panel')).toBeVisible({ timeout: 30_000 })
 })
 
 test.afterAll(async () => {
@@ -85,7 +89,7 @@ test('the renderer only has concrete typed functions, and cannot smuggle a path 
     return { keys: Object.keys(w.bmedit).sort(), generic: [typeof w.bmedit['invoke'], typeof w.bmedit['send'], typeof w.bmedit['on'], typeof w.ipcRenderer, typeof w.require], bad, extra, noApprove }
   })
   expect(r.keys).toEqual(
-    ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'workspaceOpen', 'workspacesList'].sort()
+    ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'].sort()
   )
   expect(r.generic).toEqual(['undefined', 'undefined', 'undefined', 'undefined', 'undefined'])
   expect(r.bad).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } })
@@ -102,7 +106,7 @@ test('hardware is read through the engine', async () => {
 test('workspace list and open go through ids; the root path never reaches the page', async () => {
   await page.getByTestId('btn-workspaces').click()
   await page.getByTestId('open-ws-agencia-test').click()
-  await expect(page.getByTestId('workspace-open')).toContainText('base-barketing') // styles arrive after the workspace opens
+  await expect(page.getByTestId('workspace-open')).toContainText('base-barketing', { timeout: 30_000 }) // styles arrive after the workspace opens
   const t = await page.getByTestId('workspace-open').innerText()
   expect(t).toContain('Agencia de prueba')
   expect(t).toContain('cliente-demo')

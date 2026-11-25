@@ -13,6 +13,8 @@ const api: BmeditApi = {
   settingsSet: (p) => call('bm:settings.set', p),
   workspacesList: () => call('bm:workspace.list', {}),
   workspaceOpen: (workspaceId) => call('bm:workspace.open', { workspace_id: workspaceId }),
+  uiGet: () => call('bm:ui.get', {}),
+  uiSet: (p) => call('bm:ui.set', p),
   stylesList: (owner) => call('bm:styles.list', owner === undefined ? {} : { owner }),
   startAutoTestClip: (p) => call('bm:job.startAuto', { source: 'test_clip', ...p }),
   cancelJob: (jobId) => call('bm:job.cancel', { job_id: jobId }),

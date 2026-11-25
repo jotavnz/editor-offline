@@ -5,6 +5,7 @@ import { Controller, handleRendererCall } from './controller'
 import { EngineClient } from './engine'
 import { buildEngineSpec } from './engine-config'
 import { MediaRegistry } from './media'
+import { UiStore } from './ui-store'
 import { handleAppScheme, handleMediaScheme, registerSchemes } from './protocols'
 import { RENDERER_METHODS, type BmEvent } from '../shared/ipc'
 import {
@@ -145,7 +146,7 @@ function startEngine(): void {
     log(`engine-config-error ${(e as Error).message}`)
     engine = new EngineClient({ command: path.join(app.getPath('userData'), 'no-engine.exe'), args: [], env: {}, backoffMs: [], onLog: log })
   }
-  controller = new Controller({ engine, media, emit })
+  controller = new Controller({ engine, media, ui: new UiStore(path.join(app.getPath('userData'), 'ui-settings.json')), emit })
   engine.start()
 }
 

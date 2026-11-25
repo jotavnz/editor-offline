@@ -6,7 +6,7 @@ import { Controller, handleRendererCall } from '../../src/main/controller'
 import { EngineError, type EngineClient, type EngineEvent } from '../../src/main/engine'
 import { buildEngineSpec } from '../../src/main/engine-config'
 import { MediaRegistry } from '../../src/main/media'
-import type { BmEvent } from '../../src/shared/ipc'
+import type { BmEvent, UiSettings } from '../../src/shared/ipc'
 
 const UUID = '3f2b8c1e-5d4a-4e6b-9a7c-1d2e3f4a5b6c'
 let base: string
@@ -39,8 +39,9 @@ function setup() {
   const engine = new FakeEngine()
   const media = new MediaRegistry()
   const events: BmEvent[] = []
-  const c = new Controller({ engine: engine as unknown as EngineClient, media, emit: (e) => events.push(e) })
-  return { engine, media, events, c }
+  const ui = { value: { remember: true, last_workspace: null } as UiSettings, get() { return this.value }, set(p: Partial<UiSettings>) { this.value = { ...this.value, ...p } } }
+  const c = new Controller({ engine: engine as unknown as EngineClient, media, ui, emit: (e) => events.push(e) })
+  return { engine, media, events, c, ui }
 }
 
 beforeAll(() => {
@@ -51,6 +52,22 @@ beforeAll(() => {
   writeFileSync(path.join(base, 'afuera.mp4'), 'video')
 })
 afterAll(() => rmSync(base, { recursive: true, force: true }))
+
+describe('ui settings (main only, never the engine)', () => {
+  const ws = { workspace_id: 'agencia-test', kind: 'agency', label: 'Agencia' }
+  it('ui.get / ui.set read and patch the local settings without touching the engine', async () => {
+    const { engine, c } = setup()
+    expect(await handleRendererCall(c, 'ui.get', {})).toEqual({ ok: true, value: { remember: true, last_workspace: null } })
+    expect(await handleRendererCall(c, 'ui.set', { last_workspace: ws })).toEqual({ ok: true, value: { remember: true, last_workspace: ws } })
+    expect(await handleRendererCall(c, 'ui.set', { remember: false })).toMatchObject({ ok: true, value: { remember: false, last_workspace: ws } })
+    expect(engine.calls).toEqual([])
+  })
+  it('rejects bad shapes (path-like ids, unknown keys)', async () => {
+    const { c } = setup()
+    expect(await handleRendererCall(c, 'ui.set', { last_workspace: { ...ws, workspace_id: '../x' } })).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } })
+    expect(await handleRendererCall(c, 'ui.set', { remember: true, path: 'x' })).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } })
+  })
+})
 
 describe('handleRendererCall', () => {
   it('rejects unknown methods and invalid params without touching the engine', async () => {

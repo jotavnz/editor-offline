@@ -8,7 +8,7 @@ const start = { source: 'test_clip', owner: 'cliente-demo', name: 'prueba', styl
 describe('renderer -> main validation (closed objects)', () => {
   it('has exactly the concrete methods and no generic one', () => {
     expect(RENDERER_METHODS.sort()).toEqual(
-      ['engine.status', 'job.cancel', 'job.startAuto', 'project.export', 'project.get', 'project.list', 'report.path', 'settings.get', 'settings.set', 'styles.list', 'system.info', 'workspace.list', 'workspace.open'].sort()
+      ['engine.status', 'job.cancel', 'job.startAuto', 'project.export', 'project.get', 'project.list', 'report.path', 'settings.get', 'settings.set', 'styles.list', 'system.info', 'ui.get', 'ui.set', 'workspace.list', 'workspace.open'].sort()
     )
   })
 

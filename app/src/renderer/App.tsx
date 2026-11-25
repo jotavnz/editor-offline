@@ -1,40 +1,232 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { EngineStatus, OpenedWorkspace, ProjectItem, UiSettings, WorkspaceItem } from '../shared/ipc'
 import { DebugPanel } from './DebugPanel'
+import { Shortcuts } from './components/Shortcuts'
+import { TopBar } from './components/TopBar'
+import { parseRoute, routeHash, routeTitle, type Route } from './lib/routes'
+import { accentFor, resolveBoot } from './lib/workspace'
+import { LibraryScreen } from './screens/Library'
+import { SpacesScreen } from './screens/Spaces'
+import { StubScreen } from './screens/Stub'
 
-// Empty shell for task 2.0: no product screens yet (2.2+). Strings are Spanish, data-testid on controls.
+type Err = { code: string; message: string } | null
+interface ProjectsState {
+  ws: string // the workspace these projects belong to: never shown under another one (P4)
+  items: ProjectItem[] | null
+  error: Err
+}
+
 export function App() {
-  const h1 = useRef<HTMLHeadingElement>(null)
-  const [ping, setPing] = useState<string>('comprobando...')
+  const [route, setRoute] = useState<Route>(() => parseRoute(location.hash))
+  const [engine, setEngine] = useState<EngineStatus | null>(null)
+  const [workspaces, setWorkspaces] = useState<WorkspaceItem[] | null>(null)
+  const [ui, setUi] = useState<UiSettings>({ remember: true, last_workspace: null })
+  const [missing, setMissing] = useState<UiSettings['last_workspace']>(null)
+  const [listError, setListError] = useState<Err>(null)
+  const [current, setCurrent] = useState<OpenedWorkspace | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [openError, setOpenError] = useState<Err>(null)
+  const [projects, setProjects] = useState<ProjectsState | null>(null)
+  const [help, setHelp] = useState(false)
+  const booted = useRef(false)
+  const loadSeq = useRef(0)
+
+  const navigate = useCallback((r: Route) => {
+    const h = routeHash(r)
+    if (location.hash !== h) location.hash = h
+    else setRoute(r)
+  }, [])
 
   useEffect(() => {
-    h1.current?.focus()
-    window.bmedit
-      .ping()
-      .then((r) => setPing(r.pong ? `listo (v${r.appVersion})` : 'sin respuesta'))
-      .catch(() => setPing('sin respuesta'))
+    const onHash = () => setRoute(parseRoute(location.hash))
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  // ---- workspaces
+  const openWorkspace = useCallback(
+    async (id: string, list: WorkspaceItem[] | null) => {
+      setBusy(id)
+      setOpenError(null)
+      const r = await window.bmedit.workspaceOpen(id)
+      setBusy(null)
+      if (!r.ok) {
+        const item = list?.find((w) => w.workspace_id === id)
+        if (r.error.code === 'E_NOT_FOUND' && item) {
+          setMissing({ workspace_id: item.workspace_id, kind: item.kind, label: item.label })
+          setWorkspaces((w) => (w ? w.filter((x) => x.workspace_id !== id) : w))
+        } else setOpenError(r.error)
+        return false
+      }
+      loadSeq.current++ // any list still in flight belonged to the previous workspace
+      setProjects(null) // nothing of the previous workspace survives the switch
+      setCurrent(r.value)
+      setMissing(null)
+      const last = { workspace_id: r.value.workspace_id, kind: r.value.kind, label: r.value.label }
+      void window.bmedit.uiSet({ last_workspace: last }).then((u) => u.ok && setUi(u.value))
+      navigate({ name: 'library' })
+      return true
+    },
+    [navigate]
+  )
+
+  const load = useCallback(async () => {
+    setListError(null)
+    const [u, l] = await Promise.all([window.bmedit.uiGet(), window.bmedit.workspacesList()])
+    const settings = u.ok ? u.value : { remember: true, last_workspace: null }
+    setUi(settings)
+    if (!l.ok) {
+      setListError(l.error)
+      setWorkspaces([])
+      return
+    }
+    const list = l.value.workspaces
+    const boot = resolveBoot(list, settings)
+    setWorkspaces(list)
+    setMissing(boot.missing)
+    if (!booted.current) {
+      booted.current = true
+      if (boot.open && location.hash === '') await openWorkspace(boot.open, list)
+      else if (location.hash === '' || parseRoute(location.hash).name !== 'debug') navigate({ name: 'spaces' })
+    }
+  }, [navigate, openWorkspace])
+
+  useEffect(() => {
+    void load()
+    const off = window.bmedit.onEvent((e) => {
+      if (e.type === 'engine') setEngine(e.status)
+    })
+    void window.bmedit.engineStatus().then((r) => r.ok && setEngine(r.value))
+    return off
+  }, [load])
+
+  // The engine can still be starting when the window opens: retry when it reports ready.
+  useEffect(() => {
+    if (engine?.state === 'ready' && listError) void load()
+  }, [engine?.state, listError, load])
+
+  // ---- projects of the open workspace
+  const loadProjects = useCallback(async (ws: string) => {
+    const seq = ++loadSeq.current
+    setProjects({ ws, items: null, error: null })
+    const r = await window.bmedit.projectsList()
+    if (seq !== loadSeq.current) return // a newer load (or a workspace switch) superseded this one
+    setProjects(r.ok ? { ws, items: r.value.projects, error: null } : { ws, items: null, error: r.error })
+  }, [])
+  const wsId = current?.workspace_id ?? null
+  const needsProjects = route.name === 'library' || route.name === 'project'
+  useEffect(() => {
+    if (wsId && needsProjects) void loadProjects(wsId)
+  }, [wsId, needsProjects, loadProjects])
+
+  // ---- page chrome: accent per workspace, title and focus per screen, "?" help
+  const gate = !workspaces ? 'boot' : route.name !== 'spaces' && route.name !== 'debug' && !current ? 'spaces' : route.name
+  const screenKey = gate === 'project' ? `project-${(route as { id: string }).id}` : gate
+  useEffect(() => {
+    document.body.dataset['ws'] = accentFor(current?.kind ?? null)
+  }, [current?.kind])
+  useEffect(() => {
+    const r: Route = gate === 'spaces' ? { name: 'spaces' } : route
+    document.title = gate === 'boot' ? 'Iniciando · Editor de video' : routeTitle(r)
+    if (gate !== 'boot') document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- focus once per screen, not on every re-render
+  }, [screenKey])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (e.key !== '?' || (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA'))) return
+      setHelp(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const rememberChanged = (v: boolean) => {
+    setUi((u) => ({ ...u, remember: v }))
+    void window.bmedit.uiSet({ remember: v }).then((u) => u.ok && setUi(u.value))
+  }
+
+  const screen = () => {
+    if (gate === 'boot')
+      return (
+        <div className="pad" data-testid="screen-boot">
+          <h1 tabIndex={-1} data-testid="screen-title">
+            Iniciando el motor…
+          </h1>
+          <div className="loading" role="status">
+            <span className="spin" aria-hidden="true" />
+            Todo corre en esta PC, sin internet.
+          </div>
+        </div>
+      )
+    if (gate === 'spaces')
+      return (
+        <SpacesScreen
+          workspaces={workspaces ?? []}
+          missing={missing}
+          remember={ui.remember}
+          busy={busy}
+          error={openError ?? listError}
+          lastId={ui.last_workspace?.workspace_id ?? null}
+          onOpen={(id) => void openWorkspace(id, workspaces)}
+          onRemember={rememberChanged}
+          onRetry={() => {
+            setOpenError(null)
+            void load()
+          }}
+        />
+      )
+    if (route.name === 'debug') {
+      if (!engine?.dev) return <StubScreen title="No disponible" task="—" text="La depuración del motor solo existe en la versión de desarrollo." />
+      return (
+        <div className="pad narrow">
+          <h1 tabIndex={-1} data-testid="screen-title">
+            Depuración del motor
+          </h1>
+          <p className="muted">Solo desarrollo. Abrir un espacio aquí cambia el espacio activo del motor.</p>
+          <DebugPanel />
+        </div>
+      )
+    }
+    if (!current) return null
+    switch (route.name) {
+      case 'library': {
+        const mine = projects && projects.ws === current.workspace_id ? projects : null
+        return <LibraryScreen workspace={current} projects={mine?.items ?? null} error={mine?.error ?? null} onRetry={() => void loadProjects(current.workspace_id)} />
+      }
+      case 'project': {
+        const found = projects && projects.ws === current.workspace_id ? projects.items?.find((x) => x.project_id === route.id) : undefined
+        return <StubScreen title={found ? found.slug : 'Video'} task="2.4" text="Aquí se revisa el borrador con el reproductor, la línea de tiempo y el semáforo." detail={found ? `${found.owner} · ${found.format} · ${found.status}` : undefined} />
+      }
+      case 'new':
+        return <StubScreen title="Nuevo video" task="2.3" text="Aquí se sueltan los clips, se elige el estilo y se pulsa «Editar automáticamente»." />
+      case 'styles':
+        return <StubScreen title="Estilos" task="2.5" text="Aquí se verá la lista de estilos del espacio (solo lectura)." />
+      case 'settings':
+        return <StubScreen title="Ajustes" task="2.6" text="Aquí se elige el modo de rendimiento y se ve el hardware detectado." />
+      default:
+        return null
+    }
+  }
 
   return (
     <>
-      <a className="skip" href="#main" data-testid="skip-link">
+      <a
+        className="skip"
+        href="#main"
+        data-testid="skip-link"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+      >
         Saltar al contenido
       </a>
-      <header className="topbar">
-        <strong className="brand">Editor de video</strong>
-        <span className="pill" data-testid="offline-pill">
-          Sin internet
-        </span>
-      </header>
-      <main id="main" className="main">
-        <h1 ref={h1} tabIndex={-1} data-testid="screen-title">
-          Armazón listo
-        </h1>
-        <p className="muted">Todavía no hay pantallas. Este armazón corre sin conexión y sin acceso a la red.</p>
-        <p className="mono faint" data-testid="ipc-status">
-          Motor de la app: {ping}
-        </p>
-        <DebugPanel />
+      <TopBar workspace={current} route={gate === 'spaces' ? { name: 'spaces' } : route} onShortcuts={() => setHelp(true)} />
+      <main id="main" tabIndex={-1} data-testid="main">
+        {screen()}
       </main>
+      <Shortcuts open={help} onClose={() => setHelp(false)} />
     </>
   )
 }

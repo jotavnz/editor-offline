@@ -29,6 +29,8 @@ export interface EngineOptions {
   backoffMs?: number[]
   requestTimeoutMs?: number
   stopGraceMs?: number
+  /** S-2: failures only reset after the engine stayed up this long (default 60 s), so a crash right after hello cannot loop forever */
+  stableMs?: number
   spawnFn?: SpawnFn
   onLog?: (line: string) => void
 }
@@ -63,6 +65,7 @@ export class EngineClient {
   private stopping = false
   private failures = 0
   private restartTimer: NodeJS.Timeout | null = null
+  private stableTimer: NodeJS.Timeout | null = null
   private statusCbs: Array<(s: EngineStatus) => void> = []
   private eventCbs: Array<(e: EngineEvent) => void> = []
   private downCbs: Array<() => void> = []
@@ -143,7 +146,12 @@ export class EngineClient {
         this.protocol = h.protocol
         this.engineName = h.engine
         this.devMode = h.dev
-        this.failures = 0
+        if (this.stableTimer) clearTimeout(this.stableTimer)
+        this.stableTimer = setTimeout(() => {
+          this.stableTimer = null
+          if (this.child === child) this.failures = 0
+        }, this.o.stableMs ?? 60_000)
+        this.stableTimer.unref()
         this.setState('ready')
         for (const cb of this.readyCbs) cb()
       })
@@ -276,6 +284,8 @@ export class EngineClient {
   private onExit(child: ChildProcessWithoutNullStreams | null, code: number | null, signal: string | null): void {
     if (child && this.child !== child) return
     this.child = null
+    if (this.stableTimer) clearTimeout(this.stableTimer)
+    this.stableTimer = null
     this.failPending('E_ENGINE_DOWN', 'el motor se detuvo')
     if (this.stopping) {
       this.setState('down')

@@ -12,7 +12,9 @@ rl.on('line', (line) => {
   const { id, method, params } = msg
   switch (method) {
     case 'hello':
-      return send({ id, result: HELLO })
+      send({ id, result: HELLO })
+      if (process.argv.includes('--die-after-hello')) setTimeout(() => process.exit(9), 10) // S-2: answers hello, then dies
+      return
     case 'settings.get':
       return send({ id, result: { settings: { performance_mode: 'auto', parallel_videos: 1 }, modes: [{ id: 'auto', label: 'Automatico' }], extra: 'ignored' } })
     case 'workspace.list':

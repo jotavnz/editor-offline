@@ -2,12 +2,14 @@ import { spawnSync } from 'node:child_process'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
+import { makeFixture, type Fixture } from './helpers'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const appDir = path.resolve(__dirname, '../..')
 const tmp = path.join(appDir, 'tests', '_tmp')
 
+let fx: Fixture
 let app: ElectronApplication
 let page: Page
 let canary: http.Server
@@ -32,28 +34,30 @@ test.beforeAll(async () => {
   canaryUrl = `http://127.0.0.1:${(canary.address() as AddressInfo).port}`
 
   mkdirSync(tmp, { recursive: true })
-  const env = { ...process.env } as Record<string, string>
+  // Own BMEDIT_HOME and userData: never the person's real settings (and the second-instance lock is per userData).
+  fx = makeFixture([{ id: 'agencia-test', kind: 'agency', label: 'Agencia de prueba', owners: ['cliente-demo'], projects: [] }])
+  const env = { ...process.env, BMEDIT_HOME: fx.home } as Record<string, string>
   delete env['ELECTRON_RENDERER_URL'] // production path: UI served by bmedit-app://, not Vite
   delete env['ELECTRON_RUN_AS_NODE']
-  app = await electron.launch({ args: ['.'], cwd: appDir, env })
+  app = await electron.launch({ args: ['.', `--user-data-dir=${fx.userData}`], cwd: appDir, env })
   app.process().stdout?.on('data', (d: Buffer) => stdout.push(d.toString()))
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
   page.on('pageerror', (e) => consoleErrors.push(String(e)))
   await page.reload() // re-run the load with listeners attached
-  await page.waitForSelector('[data-testid="ipc-status"]')
-  await expect(page.getByTestId('ipc-status')).toContainText('listo')
+  await expect(page.getByTestId('screen-title')).toHaveText('¿En qué espacio vas a trabajar?', { timeout: 60_000 })
 })
 
 test.afterAll(async () => {
   await app?.close()
   canary?.close()
+  if (fx) rmSync(fx.base, { recursive: true, force: true })
 })
 
 test('shell renders, is served by bmedit-app:// and has no console errors', async () => {
-  expect(page.url()).toBe('bmedit-app://app/index.html')
-  await expect(page.getByTestId('screen-title')).toHaveText('Armazón listo')
-  await expect(page.getByTestId('offline-pill')).toHaveText('Sin internet')
+  expect(page.url()).toMatch(/^bmedit-app:\/\/app\/index\.html(#.*)?$/)
+  await expect(page.getByTestId('screen-title')).toHaveText('¿En qué espacio vas a trabajar?')
+  await expect(page.getByTestId('offline-pill')).toHaveText('Sin internet: todo en esta PC')
   expect(consoleErrors).toEqual([])
   const accent = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--acc').trim())
   expect(accent).toBe('#3fc1b0')
@@ -93,7 +97,7 @@ test('renderer has no Node, no ipcRenderer, only the concrete typed API', async 
   expect(r).toEqual({
     require: 'undefined',
     process: 'undefined',
-    keys: ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'workspaceOpen', 'workspacesList'],
+    keys: ['cancelJob', 'engineStatus', 'exportProject', 'onEvent', 'ping', 'projectGet', 'projectsList', 'reportPath', 'settingsGet', 'settingsSet', 'startAutoTestClip', 'stylesList', 'systemInfo', 'uiGet', 'uiSet', 'workspaceOpen', 'workspacesList'],
     ipc: 'undefined'
   })
 })
@@ -198,8 +202,10 @@ test('hostile renderer attempts all fail and the canary sees nothing', async () 
     document.body.appendChild(a)
     a.click()
   }, canaryUrl)
-  await page.waitForTimeout(500)
-  expect(page.url()).toBe('bmedit-app://app/index.html')
+  // event-driven: wait for the guard's own log lines instead of sleeping a fixed time (flaky under load)
+  await expect.poll(() => securityEvents().map((e) => e.event), { timeout: 20_000 }).toEqual(expect.arrayContaining(['window-open-blocked']))
+  await expect.poll(() => securityEvents().some((e) => e.event === 'navigation-blocked' || e.event === 'frame-navigation-blocked'), { timeout: 20_000 }).toBe(true)
+  expect(page.url()).toMatch(/^bmedit-app:\/\/app\/index\.html(#.*)?$/)
   expect(await app.windows().length).toBe(1)
   expect(canaryHits).toBe(0)
   const ev = securityEvents().map((e) => e.event)
@@ -314,7 +320,7 @@ test('a second instance does not start (single-instance lock)', async () => {
   const env = { ...process.env } as Record<string, string>
   delete env['ELECTRON_RUN_AS_NODE']
   delete env['ELECTRON_RENDERER_URL']
-  const child = (await import('node:child_process')).spawn(electronPath, ['.'], { cwd: appDir, env, stdio: 'ignore' })
+  const child = (await import('node:child_process')).spawn(electronPath, ['.', `--user-data-dir=${fx.userData}`], { cwd: appDir, env, stdio: 'ignore' })
   const code = await new Promise<number | null>((res) => {
     const t = setTimeout(() => {
       child.kill()
