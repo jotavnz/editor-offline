@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import export as export_mod
 from . import edit as edit_mod
+from . import style_edit
 from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles, workspaces
 from . import paths
 from .paths import PathError, check_clip_path as _check_clip, redact, check_slug, is_reparse, safe_join
@@ -130,6 +131,17 @@ SCHEMAS = {
     "project.hook": _obj(["project_id", "choice"], project_id=UUID, choice={"type": "integer", "minimum": 0, "maximum": 9}),
     "style.fromReference": _obj(["path"], path={"type": "string", "minLength": 1, "maxLength": 1024}, owner=SLUG),
     "style.saveDraft": _obj(["style_id"], style_id=SLUG, owner=SLUG),
+    # Phase 3 (3.E1): style editor. `data` is checked against the closed style schema by style_edit (never trusted here).
+    "style.get": _obj(["style_id"], style_id=SLUG, owner=SLUG),
+    "style.validate": _obj(["data"], data={"type": "object"}),
+    "style.save": _obj(["style_id", "base_version", "data"], style_id=SLUG, owner=SLUG,
+                       base_version={"type": "string", "pattern": r"^\d{1,4}\.\d{1,4}\.\d{1,6}\Z"}, data={"type": "object"}),
+    "style.duplicate": _obj(["style_id", "new_id", "name"], style_id=SLUG, new_id=SLUG, owner=SLUG,
+                            name={"type": "string", "minLength": 1, "maxLength": 80}),
+    "style.history": _obj(["style_id"], style_id=SLUG, owner=SLUG),
+    "style.restore": _obj(["style_id", "version", "base_version"], style_id=SLUG, owner=SLUG,
+                          version={"type": "string", "pattern": r"^\d{1,4}\.\d{1,4}\.\d{1,6}\Z"},
+                          base_version={"type": "string", "pattern": r"^\d{1,4}\.\d{1,4}\.\d{1,6}\Z"}),
 }
 
 
@@ -192,6 +204,9 @@ class Server:
             "project.exact": (self.m_project_exact, True),
             "style.fromReference": (self.m_style_from_reference, False), "style.saveDraft": (self.m_style_save_draft, False),
             "edit.get": (self.m_edit_get, False), "edit.apply": (self.m_edit_apply, False),
+            "style.get": (self.m_style_get, False), "style.validate": (self.m_style_validate, False),
+            "style.save": (self.m_style_save, False), "style.duplicate": (self.m_style_duplicate, False),
+            "style.history": (self.m_style_history, False), "style.restore": (self.m_style_restore, False),
             "edit.undo": (self.m_edit_undo, False), "edit.redo": (self.m_edit_redo, False),
         }
 
@@ -894,6 +909,33 @@ class Server:
             project.save(pr)
         return {"proposals": d.get("proposals", []), "needs_render": _needs_render(d)}
 
+    # ---- Phase 3 (3.E1): style editor (ADR-018). The engine validates; the app shows the per-field errors.
+    def m_style_get(self, p):
+        return style_edit.get(self.need_ws(), p["style_id"], p.get("owner"))
+
+    def m_style_validate(self, p):
+        try:
+            data = style_edit.migrate(p["data"])
+        except style_edit.StyleEditError as e:
+            return {"ok": False, "errors": [{"path": "$.schema", "message": str(e)}]}
+        errs = style_edit.field_errors(data)
+        return {"ok": not errs, "errors": errs}
+
+    def m_style_save(self, p):
+        with self.lock:
+            return style_edit.save(self.need_ws(), p["style_id"], p["base_version"], p["data"], p.get("owner"))
+
+    def m_style_duplicate(self, p):
+        with self.lock:
+            return style_edit.duplicate(self.need_ws(), p["style_id"], p["new_id"], p["name"], p.get("owner"))
+
+    def m_style_history(self, p):
+        return {"versions": style_edit.history(self.need_ws(), p["style_id"], p.get("owner"))}
+
+    def m_style_restore(self, p):
+        with self.lock:
+            return style_edit.restore(self.need_ws(), p["style_id"], p["version"], p["base_version"], p.get("owner"))
+
     # ---- Phase 3 (3.4): exact view
     def m_project_exact(self, p):
         ws = self.need_ws()
@@ -1031,6 +1073,12 @@ def _fallbacks(warnings) -> list:
 def _map_error_raw(e):
     if isinstance(e, OSError) and getattr(e, "errno", None) == errno.ENOSPC:
         return "E_DISK_FULL", "No hay espacio en el disco. Libere espacio y vuelva a intentarlo; el proyecto no se perdio."
+    if isinstance(e, style_edit.StyleConflict):
+        return "E_CONFLICT", str(e)[:300]
+    if isinstance(e, style_edit.StyleFields):
+        return "E_STYLE_FIELDS", str(e)[:300]
+    if isinstance(e, style_edit.StyleEditError):
+        return "E_STYLE", str(e)[:300]
     if isinstance(e, edit_mod.Conflict):
         return "E_CONFLICT", str(e)[:300]
     if isinstance(e, edit_mod.EditError):

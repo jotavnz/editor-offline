@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.E1 (motor del editor de estilos)
+
+**3.E1 HECHA**: duplicar, validar por campo, guardar con versión e historial, volver a una versión anterior (`motor/bmedit/style_edit.py`). **Siguiente:** 3.E2 (formulario generado del esquema en la pantalla Estilos), luego 3.E3 (`.bmstyle`).
+
 ## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.6 (recuperación y modo Asistido)
 
 **3.6 HECHA**: un video que quedó a medias por un cierre se recupera al abrir el espacio (último borrador, ediciones intactas, aviso en la Biblioteca). Nuevo video ofrece el modo Asistido (muletillas y repeticiones quedan dudosas para decidir en el editor). Con esto las tareas del editor 3.1-3.6 están hechas. **Siguiente:** 3.E1 (motor del editor de estilos), 3.E2, 3.E3.
