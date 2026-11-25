@@ -18,6 +18,25 @@ import {
   redactUrl,
   resolveDevOrigin
 } from './security'
+import { EXIT_FORBIDDEN_SWITCH, checkLaunch, readInstallLayout } from './launch-guard'
+
+// I-4 (sign-off 2.7): before anything else, an installed build refuses debugging and launch-control switches. app.exit() before
+// ready, so Chromium never starts a DevTools server; process.exit() stops this module from running any further.
+{
+  const packaged = app.isPackaged
+  const launch = checkLaunch({
+    packaged,
+    layout: packaged ? readInstallLayout(process.resourcesPath) : undefined,
+    e2e: process.env['BMEDIT_E2E'] === '1',
+    argv: process.argv,
+    hasSwitch: (n) => app.commandLine.hasSwitch(n)
+  })
+  if (!launch.allow) {
+    process.stderr.write(`[bmedit-security] ${JSON.stringify({ event: 'launch-refused', switches: launch.refused.map((s) => s.split('=')[0]) })}\n`)
+    app.exit(EXIT_FORBIDDEN_SWITCH)
+    process.exit(EXIT_FORBIDDEN_SWITCH)
+  }
+}
 
 // F-4: only the exact local Vite origin, only unpackaged; anything else is ignored (dev=false).
 const devOrigin = resolveDevOrigin(process.env['ELECTRON_RENDERER_URL'], app.isPackaged)
