@@ -65,3 +65,15 @@ Siguiente: firma de `security-guardian` del árbol nuevo, y luego 2.7 (instalado
 Árbol confirmado y enviado a `origin/main` en 5 commits: pines y telemetría (P-1, P-2), motor 2.4-2.6, app 2.4-2.6, empaquetado y documentación. La última corrida en serie dio: motor **307 OK**, app **167 unitarias y 53 E2E OK**. La E2E de rendimiento de la vista previa se corrió además 3 veces seguidas, las tres en verde. Las capturas de 2.2 y 2.3 que regeneran las E2E se restauraron (no cambiaron a propósito). Capturas nuevas a 1440x900: `docs/evidencia-2.4/`, `-2.5/` y `-2.6/`. `docs/Relevo-BMEdit-2026-11-25.docx` queda sin confirmar.
 
 Abierto: firma de `security-guardian` sobre `cf6fa5b..HEAD`. Faltan también la prueba con material real de cámara, aislar `speed-log.jsonl` de las pruebas del motor y la tarea 2.7 (instalador; ver `docs/plan/fases.md`).
+
+## 12:33 · Claude (`app-developer`): tarea 2.7, instalador único de Windows
+
+Único agente escribiendo en el árbol (seguridad solo leyó y firmó `524f923`). Hecho y confirmado en `origin/main`:
+
+- **Motor y app** (`df0532c`): Q-1 (Rendimiento ya no ejecuta Real-ESRGAN; la sonda de GPU corre solo con Calidad máxima activada), Q-10 (el paquete anterior va a `_anteriores`, se limpian `.export-*`, restauración paso a paso), Q-11 (`ref.wav` dentro del espacio), `BMEDIT_SPEED_LOG` (la suite escribe en un registro temporal; `test_zz_speed_log_isolation` comprueba que el real no cambia), `BMEDIT_FASTER_WHISPER_DIR` y la distribución instalada en `engine-config.ts` (`layout.json`: ProgramData por máquina, `<instalación>\data` en la prueba por usuario).
+- **Registro real de velocidades**: las 1 946 líneas eran sintéticas (duraciones de los clips de prueba de 5/10/12/14/20 s y la voz SAPI de ~37,9 s, más sus exportaciones). Se quitaron; copia intacta en `%LOCALAPPDATA%\bmedit\speed-log.jsonl.respaldo-261125-antes-de-limpiar`.
+- **Empaquetado** (`965ab39`, `3f74add`, y la corrección de la E2E): `stage.py` solo desde HEAD limpio con `BUILD.json`; paquetes `.bmpkg` verificados (índice confiable dentro del exe, copia verificada antes de extraer, raíz de datos creada con descriptor de seguridad); NSIS con carpeta fija (Q-2), firewall que falla cerrado y se deshace (Q-5), kit NSIS verificado por hash (Q-9); revisión independiente de código aplicada (2 Altos, 4 Medios).
+- **Pruebas en serie**: motor 321 OK; app 168 unitarias + 53 E2E OK; empaquetado 29 OK; E2E de la versión instalada por usuario 20/20 (`docs/evidencia-2.7/`). Capturas 2.2, 2.3 y 2.6 restauradas.
+- **Tamaños medidos**: instalador 459 MB; componentes 2 986 MB; instalado 1 661 MB de programa + 2 986 MB de datos.
+
+Pendiente (Job, como administrador): `packaging/admin/ejecutar-como-administrador.ps1` (instalación por máquina, reglas reales, canario, ACL de ProgramData, desinstalación) y activar Windows Sandbox para la misma prueba sin red. Después, firma de `security-guardian` del empaquetado. `docs/Relevo-BMEdit-2026-11-25.docx` sigue sin confirmar.
