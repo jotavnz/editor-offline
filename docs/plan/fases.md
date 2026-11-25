@@ -183,6 +183,18 @@ Tareas (sobre la app de la Fase 2, ADR-016: selección de palabras adaptada de C
 
 Pruebas: borrar frase = corte; corregir "rasasi" sin cambiar tiempos; mover y quitar un SFX; apagar el denoise de un clip y verlo en el render; cierre a mitad de tarea y recuperación; 50 pasos de deshacer.
 
+### Tareas del editor (orden de trabajo, definido 2026-11-25)
+| # | Tarea | Aceptación |
+|---|---|---|
+| 3.1 | **Motor: modelo de edición.** `edit.get/apply/undo/redo` con `base_rev`; operaciones `words.cut`, `words.restore`, `word.text`; la vista previa (`keep`) cambia al instante; deshacer/rehacer 50 pasos en `work/edits-history.json`; guardado atómico; `project.rerender` rearma con cortes manuales, tramos restaurados y palabras corregidas | Borrar frase = corte; corregir «rasasi» sin cambiar tiempos; 50 pasos de deshacer; conflicto de `base_rev`; el borrador rearmado es más corto y lleva la palabra corregida |
+| 3.2 | **App: pantalla Editor** (boceto 05): transcripción editable (clic corta o recupera, doble clic corrige), reproductor de vista rápida con la línea de tiempo virtual, deshacer/rehacer, autoguardado, atajos J/K/L/I/O/M, «Revisar y exportar» | E2E: borrar una frase y verla saltada en la vista previa; corregir una palabra; deshacer; rearmar |
+| 3.3 | **Paneles** Cortes, Subtítulos/resaltados, Sonidos (con licencia) y Arreglos por clip (apagar una corrección) | Mover y quitar un SFX; apagar el denoise y verlo en el render |
+| 3.4 | **Vista exacta** de hasta 5 s con el motor real | El tramo renderizado coincide con el borrador |
+| 3.5 | **Exportar OpenTimelineIO** (Premiere/Resolve) junto al paquete | El `.otio` abre con la lista de cortes correcta (validado con la librería oficial) |
+| 3.6 | **Recuperación** tras cierre a mitad de tarea y **modo Asistido** | Cerrar a mitad de un rearmado y volver sin perder ediciones |
+
+Estado 3.1 (2026-11-25): HECHA. `motor/bmedit/edit.py` (ediciones en `project.json` → `edits`, historial aparte), `cuts.plan_cuts(protect=...)`, `auto.run_auto` rearma con las ediciones y guarda el plan automático (`base_keep`) para recomponer la vista previa; `serve`: `edit.get/apply/undo/redo` (`E_EDIT`, `E_CONFLICT`), `needs_render` incluye ediciones sin rearmar. Pruebas: `tests/test_edit.py` (12) y `tests/test_edit_serve.py` (pasada real, rearmado más corto, palabra corregida en `subs.ass`).
+
 ### Espacios de trabajo desde la app, dentro de la Fase 3
 | # | Tarea | Aceptación |
 |---|---|---|

@@ -199,7 +199,7 @@ def split_long(segs, words, max_hold: float) -> list:
 
 
 def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers, enable: bool = True, fps=None,
-              extra_removals=()) -> dict:
+              extra_removals=(), protect=()) -> dict:
     """Returns {"keep": [(s, e)...], "cuts": [{"start","end","reason","confidence"}...], "proposals": [...]}.
     Cuts are the removed spans. With word times, fillers and repeated takes come from `fillers.analyze`
     (context rules, reason and confidence per decision): only those at or above APPLY_THRESHOLD are applied;
@@ -228,6 +228,15 @@ def plan_cuts(duration: float, silences, words, cues, silence_cfg: dict, fillers
         raise NoSpeech("Despues de quitar muletillas y repeticiones no queda habla.")
     segs = split_long(segs, words, silence_cfg["max_hold"])
     segs = quantize_keep(segs, fps, duration)
+    if protect:   # Phase 3: spans the person restored in the editor are kept whatever the rules said
+        merged = []
+        for a, b in sorted([(float(x), float(y)) for x, y in segs] + [(max(0.0, float(a)), min(float(duration), float(b)))
+                                                                    for a, b in protect if b > a]):
+            if merged and a <= merged[-1][1] + 1e-6:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        segs = merged
     cuts = []
     pos = 0.0
     bounds = segs + [(duration, duration)]

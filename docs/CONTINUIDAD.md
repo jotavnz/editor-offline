@@ -8,6 +8,10 @@ Cómo correr las pruebas, siempre en serie y nunca dos a la vez:
 - Empaquetado, desde `packaging/`: `python -I -m unittest discover -s tests -t .`
 - Instalación por usuario (sin administrador): `packaging/README.md`, sección Build.
 
+## 2026-11-25 · Claude (`app-developer`): Fase 3, tarea 3.1 (motor del editor)
+
+**3.1 HECHA**: modelo de edición en el motor (`motor/bmedit/edit.py`; `edit.get/apply/undo/redo` en `serve`). Borrar palabras crea el corte, recuperarlas lo quita, corregir una palabra no mueve sus tiempos, 50 pasos de deshacer, conflicto por `base_rev`, y `project.rerender` rearma con todo eso. Tareas 3.1-3.6 definidas en `docs/plan/fases.md`. Pruebas: motor 360 OK, app 197 + 62 E2E OK, empaquetado 49 OK. **Siguiente:** 3.2 (pantalla Editor).
+
 ## 2026-11-25 15:57 (Caracas) · Claude (`app-developer`): 3.W1 espacios desde la app
 
 Único agente en el árbol. **3.W1 HECHA**: en una PC sin `workspaces.json`, la pantalla de espacios es el formulario «Agrega tu primer espacio» (tipo agencia turquesa / oficina FCB ámbar, carpeta con el diálogo nativo, nombre). Luego: «+ Agregar espacio», «Cambiar nombre» y «Quitar…» (confirmación nativa; nunca borra la carpeta). El motor valida y escribe (`motor/bmedit/workspaces.py`, métodos `workspace.check/add/rename/remove`); la página solo ve un `root_id` opaco y el nombre de la carpeta. Agencia y oficina no se pueden solapar ni repetir. Evidencia: `docs/evidencia-3/3w1-*.png`. Revisión estática de `security-guardian`: aprobado con cambios; W1-01..W1-07 cerrados (ver `docs/plan/fases.md`, Estado 3.W1).

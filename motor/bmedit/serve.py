@@ -9,7 +9,7 @@ Protocol `bmedit.ipc/1`
   response  {"id": <int>, "result": {...}}  |  {"id": <int|null>, "error": {"code": "E_...", "message": "..."}}
   event     {"event": "progress"|"job.done"|"job.error"|"job.cancelled", ...}
 Methods: hello, system.info, settings.get, settings.set, workspace.list, workspace.open, workspace.check, workspace.add,
-workspace.rename, workspace.remove (task 3.W1), styles.list, job.start,
+workspace.rename, workspace.remove (task 3.W1), edit.get, edit.apply, edit.undo, edit.redo (3.1), styles.list, job.start,
 job.cancel, job.list, project.list, project.get, report.path, project.export (needs approve=true), clip.check, project.decide,
 project.rerender, project.proxy (540p preview of the source, ADR-005), project.hook (choose 1 of the 3 hooks), style.fromReference (queued job: style draft from a reference video, ADR-011/R5), style.saveDraft.
 
@@ -33,6 +33,7 @@ import traceback
 from pathlib import Path
 
 from . import export as export_mod
+from . import edit as edit_mod
 from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles, workspaces
 from . import paths
 from .paths import PathError, check_clip_path as _check_clip, redact, check_slug, is_reparse, safe_join
@@ -85,6 +86,16 @@ SCHEMAS = {
     "workspace.add": _obj(["kind", "root", "label"], kind={"enum": ["agency", "office"]}, root=ROOT, label=LABEL),
     "workspace.rename": _obj(["workspace_id", "label"], workspace_id=SLUG, label=LABEL),
     "workspace.remove": _obj(["workspace_id"], workspace_id=SLUG),
+    # Phase 3 (3.1): the corrector editor. Ops are closed objects; the engine checks ranges against the transcript.
+    "edit.get": _obj(["project_id"], project_id=UUID),
+    "edit.apply": _obj(["project_id", "base_rev", "ops"], project_id=UUID, base_rev={"type": "integer", "minimum": 0, "maximum": 10 ** 9},
+                       ops={"type": "array", "minItems": 1, "maxItems": 200, "items": _obj(
+                           ["op"], op={"enum": ["words.cut", "words.restore", "word.text"]},
+                           **{"from": {"type": "integer", "minimum": 0, "maximum": 200000}},
+                           to={"type": "integer", "minimum": 0, "maximum": 200000}, i={"type": "integer", "minimum": 0, "maximum": 200000},
+                           text={"type": "string", "minLength": 1, "maxLength": 60})}),
+    "edit.undo": _obj(["project_id"], project_id=UUID),
+    "edit.redo": _obj(["project_id"], project_id=UUID),
     "styles.list": _obj(owner=SLUG),
     "job.start": _obj(
         ["kind", "source", "owner", "name", "style", "format"],
@@ -168,6 +179,8 @@ class Server:
             "project.rerender": (self.m_project_rerender, False),
             "project.proxy": (self.m_project_proxy, True), "project.hook": (self.m_project_hook, False),
             "style.fromReference": (self.m_style_from_reference, False), "style.saveDraft": (self.m_style_save_draft, False),
+            "edit.get": (self.m_edit_get, False), "edit.apply": (self.m_edit_apply, False),
+            "edit.undo": (self.m_edit_undo, False), "edit.redo": (self.m_edit_redo, False),
         }
 
     # ------------------------------------------------------------ output
@@ -834,6 +847,36 @@ class Server:
             project.save(pr)
         return {"proposals": d.get("proposals", []), "needs_render": _needs_render(d)}
 
+    # ---- Phase 3 (3.1): the corrector editor (REQ-034, REQ-081)
+    def _edit_target(self, p):
+        pr = self.project_by_id(p["project_id"])
+        if pr.data["id"] in self.busy_projects:
+            raise RpcError("E_BUSY", "el proyecto esta ocupado")
+        return pr
+
+    def _edit_result(self, pr, v):
+        return {**v, "keep": [{"start": k["start"], "end": k["end"]} for k in pr.data.get("keep", [])],
+                "needs_render": _needs_render(pr.data)}
+
+    def m_edit_get(self, p):
+        pr = self.project_by_id(p["project_id"])
+        return self._edit_result(pr, edit_mod.view(pr))
+
+    def m_edit_apply(self, p):
+        with self.lock:
+            pr = self._edit_target(p)
+            return self._edit_result(pr, edit_mod.apply(pr, p["base_rev"], p["ops"]))
+
+    def m_edit_undo(self, p):
+        with self.lock:
+            pr = self._edit_target(p)
+            return self._edit_result(pr, edit_mod.undo(pr))
+
+    def m_edit_redo(self, p):
+        with self.lock:
+            pr = self._edit_target(p)
+            return self._edit_result(pr, edit_mod.redo(pr))
+
     def m_project_rerender(self, p):
         ws = self.need_ws()
         pr = self.project_by_id(p["project_id"])
@@ -893,6 +936,8 @@ def _needs_render(d) -> bool:
     frames, so a proposal counts as applied when most of its span (>= 60 %) lies inside the applied cuts."""
     if (d.get("hook") or {}).get("pending"):
         return True
+    if (d.get("edits") or {}).get("dirty"):     # Phase 3: edits in the editor not yet in the draft
+        return True
     cuts = [(c["start"], c["end"]) for c in d.get("cuts", [])]
     for x in d.get("proposals", []):
         span = max(1e-6, x["end"] - x["start"])
@@ -915,6 +960,10 @@ def _fallbacks(warnings) -> list:
 def _map_error_raw(e):
     if isinstance(e, OSError) and getattr(e, "errno", None) == errno.ENOSPC:
         return "E_DISK_FULL", "No hay espacio en el disco. Libere espacio y vuelva a intentarlo; el proyecto no se perdio."
+    if isinstance(e, edit_mod.Conflict):
+        return "E_CONFLICT", str(e)[:300]
+    if isinstance(e, edit_mod.EditError):
+        return "E_EDIT", str(e)[:300]
     if isinstance(e, workspaces.WorkspaceError):
         return "E_WORKSPACE", str(e)[:300]
     if isinstance(e, PathError):

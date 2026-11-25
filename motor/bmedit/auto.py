@@ -132,6 +132,11 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
             _prog(progress, "transcribe", "cpu")
             cd = _load_cached_words(cached)
             words, cues, model_label = cd["words"], cd["segments"], cd.get("model")
+            if reuse is not None:   # Phase 3: the person's corrected words (times unchanged) feed subtitles and hooks
+                from . import edit as edit_mod
+                fixes = edit_mod.render_inputs(proj)
+                if fixes["has_edits"] and len(fixes["words"]) == len(words):
+                    words = [dict(w, word=f["word"]) for w, f in zip(words, fixes["words"])]
             brand_flags = (d.get("transcript") or {}).get("brand_flags", [])
             timings["transcribe_s"] = 0.0
             timings["transcribe_reused"] = True
@@ -186,11 +191,20 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
             accepted = [{"start": x["start"], "end": x["end"], "why": f"{x.get('kind') or 'propuesta'}: aceptada por la persona ({x['reason'][:80]})",
                          "confidence": 1.0, "kind": x.get("kind") or "propuesta"}
                         for x in prior_proposals if x.get("status") == "accepted"]
-            plan = cuts.plan_cuts(dur, silences, words, cues, style.data["silence"], style.data.get("fillers", []),
-                                  enable=bool(fcfg.get("cuts", True) and has_audio), fps=src.get("fps"), extra_removals=accepted)
+            manual, protect = [], []
+            if reuse is not None and isinstance(d.get("edits"), dict):
+                from . import edit as edit_mod
+                ri = edit_mod.render_inputs(proj)
+                manual, protect = ri["removals"], ri["protect"]
+            plan_args = (dur, silences, words, cues, style.data["silence"], style.data.get("fillers", []))
+            plan_kw = {"enable": bool(fcfg.get("cuts", True) and has_audio), "fps": src.get("fps")}
+            plan = cuts.plan_cuts(*plan_args, **plan_kw, extra_removals=accepted + manual, protect=protect)
+            # the plan WITHOUT the person's cuts and restores: the editor recomposes the keep from it at every edit
+            base_plan = cuts.plan_cuts(*plan_args, **plan_kw, extra_removals=accepted) if (manual or protect) else plan
         except cuts.NoSpeech as e:
             warnings.append(f"{e} Se conserva el clip completo.")
             plan = {"keep": [(0.0, float(dur))], "cuts": []}
+            base_plan = plan
         timings["cuts_s"] = round(time.perf_counter() - t, 2)
         perf.log_speed("silences", "cpu", timings["cuts_s"], dur)
         keep = plan["keep"]
@@ -371,6 +385,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         d["warnings"] = warnings
         d["timings"] = timings
         d["status"] = "draft"
+        if isinstance(d.get("edits"), dict):   # the draft now reflects the person's edits
+            from . import edit as edit_mod
+            edit_mod.mark_rendered(proj, [{"start": s, "end": e, "zoom": zp[i % len(zp)]} for i, (s, e) in enumerate(base_plan["keep"])])
         project.save(proj)
         project.write_thumbnail(proj, out_dur)
 
