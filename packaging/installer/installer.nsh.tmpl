@@ -1,0 +1,25 @@
+; Custom NSIS hooks for electron-builder (R8 spike).  Generated copy: staging/installer-<mode>.nsh (placeholders filled by build.mjs).
+; The installer is elevated in per-machine mode (UAC prompt); in per-user mode firewall.ps1 exits 3 and the rules are skipped.
+
+!macro customInstall
+  DetailPrint "BMEdit: firewall rules (outbound block for the engine programs)"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action add -InstallDir "$INSTDIR" -Prefix "@FW_PREFIX@"'
+  Pop $0
+  ${If} $0 == "3"
+    DetailPrint "BMEdit: not elevated, firewall rules NOT created. Run resources\installer\firewall.ps1 as administrator."
+  ${ElseIf} $0 != "0"
+    DetailPrint "BMEdit: firewall script returned $0"
+  ${EndIf}
+  ; Shared packs folder (models, sound/LUT library) is filled by the separate pack installer or the updater.
+  CreateDirectory "$INSTDIR\packs"
+!macroend
+
+!macro customUnInstall
+  ; Remove the firewall rules first (needs the script, which is still on disk at this point).
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action remove -InstallDir "$INSTDIR" -Prefix "@FW_PREFIX@"'
+  Pop $0
+  ; Files created after install (updater backups, packs) are not in the installer's file list. Only paths under $INSTDIR;
+  ; user data (%LOCALAPPDATA%\bmedit: workspaces, settings) is never touched here.
+  RMDir /r "$INSTDIR\.update"
+  RMDir /r "$INSTDIR\packs"
+!macroend

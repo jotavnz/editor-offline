@@ -1,0 +1,14 @@
+{
+  "name": "bmedit-packaging",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Packaging spike (R8): Windows installer + updater prototype. Not part of the app.",
+  "scripts": {
+    "stage": "python -I stage.py",
+    "dist:user": "node build.mjs user",
+    "dist:machine": "node build.mjs machine"
+  },
+  "devDependencies": {
+    "electron-builder": "26.18.1"
+  }
+}

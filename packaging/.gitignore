@@ -1,0 +1,14 @@
+# Never commit binaries, models, staging or build output (R8)
+node_modules/
+staging/
+dist/
+*.exe
+*.dll
+*.zip
+*.asar
+*.nupkg
+# throwaway signing keys used by the updater tests
+*.key
+*_key
+id_*
+!*.pub

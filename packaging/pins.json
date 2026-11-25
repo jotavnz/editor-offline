@@ -1,0 +1,13 @@
+{
+ "_comment": "Pinned inputs of the installer build. Anything not listed here is not shipped. Hashes of ffmpeg/whisper/deep-filter live in ../motor/tools.json (single source of truth) and are re-checked at staging time.",
+ "python": {
+  "version": "3.11.9",
+  "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
+  "md5_python_org": "6d9aa08531d48fcc261ba667e2df17c4",
+  "sha256": "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b",
+  "checked": "2026-11-25: MD5 equals the value printed on python.org/downloads/release/python-3119; python.exe Authenticode = Valid, signer Python Software Foundation; SHA-256 computed on download over HTTPS (python.org publishes MD5 + sigstore/GPG, not SHA-256)"
+ },
+ "runtime_lock": "requirements.runtime.lock",
+ "excluded_from_runtime": ["pytest","iniconfig","pluggy","pygments","jsonschema","jsonschema-specifications","referencing","rpds-py","attrs"],
+ "wheelhouse_default": "%LOCALAPPDATA%/bmedit/wheelhouse"
+}
