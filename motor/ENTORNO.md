@@ -65,3 +65,25 @@ Seccion propia: no toca lo anterior. Instalado en el mismo venv `%LOCALAPPDATA%\
 - Modelos OCR: no se descargan nunca. Vienen en el wheel (`rapidocr_onnxruntime/models/`) y el motor comprueba su SHA-256 antes de cargarlos (`bmedit/reference/texts.py`, `PINNED_MODELS`): det PP-OCRv4 `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9`, rec PP-OCRv4 `48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b`, cls mobile v2.0 `e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c`.
 - Sin red en ejecucion: ffmpeg decodifica por `proc` (lista blanca de protocolos); el analizador decodifica los cuadros y el audio y se los pasa a PySceneDetect, OpenCV y librosa como arreglos de numpy; ninguna de esas librerias abre el archivo de la referencia. La prueba `test_runs_with_the_socket_guard_installed` corre un analisis completo con la guardia de sockets instalada y exige cero eventos bloqueados.
 - Pruebas: `cd motor` + `BMEDIT_FFMPEG=<ffmpeg dedicado>` + `python -I -m unittest discover -s tests -t . -p "test_reference.py"` -> 29 pruebas OK (~40 s). Detalle y exactitud medida: `docs/investigacion/R5-estilo-desde-ejemplo.md`.
+
+### Revisión de los pines del analizador (2026-11-25)
+
+El motor y el instalador fijan siete wheels revisados para Windows x64 y Python 3.11. Se comparó el SHA-256 del archivo descargado contra el de su distribución en PyPI y se verificó la integridad del ZIP. Las siete versiones tenían al menos 14 días de publicación y sus fichas de versión en PyPI registraban cero avisos de vulnerabilidad en la fecha de consulta. Los hashes están en `requirements.lock` y `../packaging/requirements.runtime.lock`.
+
+| Paquete | Versión | Publicación del wheel (UTC) |
+|---|---|---|
+| certifi | 2026.10.23 | 2026-10-23 |
+| charset-normalizer | 3.5.2 | 2026-09-30 |
+| cloudpickle | 3.1.2 | 2025-11-03 |
+| decorator | 5.3.1 | 2026-05-18 |
+| narwhals | 2.28.0 | 2026-10-27 |
+| opencv-python-headless | 5.0.0.93 | 2026-07-02 |
+| platformdirs | 4.14.5 | 2026-11-04 |
+
+`requests`, `urllib3` y `certifi` son dependencias transitivas de `pooch`. El analizador trabaja sobre archivos locales. RapidOCR usa los modelos del wheel, comprobados por SHA-256. El motor desactiva los eventos de telemetría de ONNX Runtime antes de crear la sesión OCR.
+
+Para reproducir en una instalación existente, cerrar BMEdit y completar los trabajos de prueba que usan su venv. Ejecutar desde la raíz del repo:
+
+```powershell
+& "$env:LOCALAPPDATA/bmedit/venv/Scripts/python.exe" -I -m pip install --disable-pip-version-check --require-hashes --only-binary :all: --no-deps --no-index --find-links "$env:LOCALAPPDATA/bmedit/wheelhouse" -r motor/requirements.lock
+```

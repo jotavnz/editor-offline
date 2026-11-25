@@ -70,6 +70,8 @@ def verify_models() -> dict:
 def get_engine():
     global _ENGINE
     if _ENGINE is None:
+        import onnxruntime
+        onnxruntime.disable_telemetry_events()
         verify_models()
         from rapidocr_onnxruntime import RapidOCR
         d = model_dir()
