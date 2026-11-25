@@ -33,6 +33,35 @@
     ${EndIf}
   !endif
 
+  ; I-10: electron-builder always ships elevate.exe with perMachine; BMEdit never uses it.
+  Delete "$INSTDIR\resources\elevate.exe"
+
+  ; I-3: the app was unpacked in the user's %TEMP% before the copy to $INSTDIR. Before anything runs elevated, every file under
+  ; resources\installer and resources\python must match the manifest whose SHA-256 is compiled in here. The verifier itself is
+  ; written now from strings inside this exe (never from the unpacked tree). On a mismatch nothing of the tree is executed: the
+  ; uninstaller sees the marker and skips firewall.ps1 and packs.py, then the folder is removed.
+  DetailPrint "BMEdit: verificando lo que se ejecuta con permisos"
+  !insertmacro bmeditWriteVerifier
+  StrCpy $0 "escritura"
+  ${IfNot} ${Errors}
+    !insertmacro bmeditPowerShell
+    nsExec::ExecToLog '"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\verificar-elevado.ps1" -Resources "$INSTDIR\resources" -ManifestSha256 ${BMEDIT_MANIFEST_SHA256}'
+    Pop $0
+  ${EndIf}
+  ${If} $0 != "0"
+    MessageBox MB_OK|MB_ICONSTOP "Los archivos instalados de BMEdit no coinciden con los del instalador (codigo $0). La instalacion se deshace: vuelva a copiar el instalador completo y ejecutelo otra vez." /SD IDOK
+    FileOpen $R8 "$INSTDIR\.bmedit-no-verificado" w
+    FileClose $R8
+    !ifdef BMEDIT_MACHINE
+      ExecWait '"$INSTDIR\${UNINSTALL_FILENAME}" /S /allusers _?=$INSTDIR'
+    !else
+      ExecWait '"$INSTDIR\${UNINSTALL_FILENAME}" /S /currentuser _?=$INSTDIR'
+    !endif
+    RMDir /r "$INSTDIR"
+    SetErrorLevel 7
+    Abort "Archivos no verificados: instalacion deshecha"
+  ${EndIf}
+
   DetailPrint "BMEdit: reglas de firewall (@GROUP@)"
   !insertmacro bmeditPowerShell
   !ifdef BMEDIT_MACHINE
@@ -66,7 +95,9 @@
 
 !macro customUnInstall
   ; An upgrade runs the old uninstaller with --updated: keep the firewall group and the shared packs (the new version reuses them).
+  ; .bmedit-no-verificado (I-3): the install failed its verification, so its scripts must not run elevated now either.
   ${ifNot} ${isUpdated}
+  ${AndIfNot} ${FileExists} "$INSTDIR\.bmedit-no-verificado"
     !insertmacro bmeditPowerShell
     nsExec::ExecToLog '"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action remove -InstallDir "$INSTDIR" -Group "@GROUP@"'
     Pop $0
