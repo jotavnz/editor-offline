@@ -151,3 +151,48 @@ def sanitize_filename(name: str) -> str:
     if clean.split(".")[0].lower() in RESERVED:
         clean = "_" + clean
     return clean
+
+
+CLIP_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+_CLIP_PATH = re.compile(r"[A-Za-z]:[\\/](?!.*[\\/]{2})[^\x00]+")
+
+
+def check_clip_path(path: str) -> str:
+    """The one path a request may carry: a clip the person chose. Read-only. Allow-list (S-1): a drive letter, then plain
+    segments. NT prefixes, UNC, device paths, NTFS streams, network or mapped drives, reserved names and links
+    anywhere on the way are all refused before any tool opens the file (an SMB path would leak the NTLM hash)."""
+    if not isinstance(path, str) or "\x00" in path or not _CLIP_PATH.fullmatch(path):
+        raise PathError("la ruta del clip debe ser local y absoluta, con letra de unidad (sin rutas de red ni de dispositivo)")
+    if ":" in path[2:]:
+        raise PathError("':' no permitido en la ruta del clip (flujos alternos NTFS)")
+    segs = re.split(r"[\\/]", path[3:])
+    for seg in segs:
+        _check_segment(seg, path)
+    if os.path.splitext(path)[1].lower() not in CLIP_EXTS:
+        raise PathError("tipo de archivo no permitido (mp4, mov, m4v, mkv, webm o avi)")
+    if is_remote_drive(path):
+        raise PathError("unidad de red no permitida para el clip")
+    cur = path[:3]
+    for seg in segs:
+        cur = os.path.join(cur, seg)
+        if is_reparse(cur):
+            raise PathError("enlaces o uniones no permitidos en la ruta del clip")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("el clip no existe")
+    real = os.path.realpath(path)
+    if os.path.splitdrive(real)[0].lower() != path[:2].lower():
+        raise PathError("la ruta del clip sale de su unidad")
+    return path
+
+
+_ABS_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|//)[^'\"\r\n]*")
+
+
+def redact(text) -> str:
+    """S-5: an absolute path (drive, UNC) in a message becomes its file name: no folders or client names from the tree."""
+    def name(m):
+        tail = re.split(r"[\\/]+", m.group(0).rstrip("\\/"))[-1]
+        return tail[:80] or "<ruta>"
+    return _ABS_PATH.sub(name, str(text))
+
+

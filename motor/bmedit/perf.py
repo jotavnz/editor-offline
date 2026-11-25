@@ -20,10 +20,10 @@ from pathlib import Path
 from . import home, proc
 
 MODES = ("auto", "split", "gpu_first", "cpu_only")
-MODE_LABELS = {"auto": "Automatico", "split": "Repartir CPU + GPU", "gpu_first": "Priorizar GPU", "cpu_only": "Solo CPU"}
+MODE_LABELS = {"auto": "Automático", "split": "Repartir CPU + GPU", "gpu_first": "Priorizar GPU", "cpu_only": "Solo CPU"}
 TASKS = ("transcribe", "silences", "proxy", "quality", "export", "max_quality")
 TASK_LABELS = {"transcribe": "Transcribir", "silences": "Silencios y cortes", "proxy": "Proxy de vista previa",
-               "quality": "Luz, color y ruido", "export": "Exportar", "max_quality": "Calidad maxima"}
+               "quality": "Luz, color y ruido", "export": "Exportar", "max_quality": "Calidad máxima"}
 # order: auto, split, gpu_first, cpu_only (ADR-013)
 TABLE = {
     "transcribe": ("gpu", "gpu", "gpu", "cpu"),
@@ -42,7 +42,7 @@ class SettingsError(ValueError):
 
 
 # ---------------------------------------------------------------- settings.json (local, outside git)
-DEFAULT_SETTINGS = {"performance_mode": "auto", "parallel_videos": 1}
+DEFAULT_SETTINGS = {"performance_mode": "auto", "parallel_videos": 1, "upscale": False, "interpolate": False}
 
 
 def settings_path() -> Path:
@@ -56,6 +56,9 @@ def load_settings() -> dict:
     except (OSError, ValueError):
         return s
     if isinstance(raw, dict):
+        for key in ("upscale", "interpolate"):
+            if isinstance(raw.get(key), bool):
+                s[key] = raw[key]
         if raw.get("performance_mode") in MODES:
             s["performance_mode"] = raw["performance_mode"]
         v = raw.get("parallel_videos")
@@ -64,7 +67,7 @@ def load_settings() -> dict:
     return s
 
 
-def save_settings(performance_mode=None, parallel_videos=None) -> dict:
+def save_settings(performance_mode=None, parallel_videos=None, upscale=None, interpolate=None) -> dict:
     s = load_settings()
     if performance_mode is not None:
         if performance_mode not in MODES:
@@ -74,6 +77,11 @@ def save_settings(performance_mode=None, parallel_videos=None) -> dict:
         if not isinstance(parallel_videos, int) or isinstance(parallel_videos, bool) or not 1 <= parallel_videos <= 3:
             raise SettingsError("videos a la vez: de 1 a 3")
         s["parallel_videos"] = parallel_videos
+    for key, value in (("upscale", upscale), ("interpolate", interpolate)):
+        if value is not None:
+            if not isinstance(value, bool):
+                raise SettingsError("la mejora debe ser una casilla")
+            s[key] = value
     p = settings_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".json.tmp")
@@ -170,7 +178,7 @@ def gpu_path(task: str, hw: dict):
     if task == "proxy":
         return False, None, "el proxy se calcula en CPU"
     if task == "max_quality":
-        return False, None, "Calidad maxima (Real-ESRGAN/RIFE) se agrega en la Fase 6"
+        return False, None, "Requiere herramientas Vulkan y activacion en Ajustes"
     return False, None, ""
 
 

@@ -5,10 +5,13 @@ from __future__ import annotations
 import datetime
 import json
 import shutil
+import errno
+import os
+import tempfile
 from pathlib import Path
 
-from . import ass, project, timeline
-from .paths import check_slug, is_reparse
+from . import ass, proc, project, timeline
+from .paths import check_slug, is_reparse, safe_join
 
 
 class ExportError(RuntimeError):
@@ -23,7 +26,8 @@ def _srt_ts(t: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def export_project(proj_dir, approved: bool, now: datetime.datetime | None = None) -> dict:
+def export_project(proj_dir, approved: bool, now: datetime.datetime | None = None, *,
+                   profile: str | None = None, resolution: str | None = None, fps: int | None = None) -> dict:
     if not approved:
         raise ExportError("Exportar a final/ requiere la aprobacion explicita de la persona (REQ-060).")
     proj = project.load(proj_dir)
@@ -42,16 +46,65 @@ def export_project(proj_dir, approved: bool, now: datetime.datetime | None = Non
     final.mkdir(exist_ok=True)
     target = final / f"{slug}.mp4"
     stamp = (now or datetime.datetime.now()).strftime("%y%m%d-%H%M%S")
-    if target.exists():
-        old = final / "_anteriores"
-        old.mkdir(exist_ok=True)
-        shutil.move(str(target), str(old / f"{slug}-{stamp}.mp4"))
-    shutil.copyfile(draft, target)
-    pkg = _write_package(proj, final / f"{slug}-paquete")
-    d["status"] = "exported"
-    d.setdefault("exports", []).append({"path": f"final/{slug}.mp4", "at": stamp, "engine": "bmedit 0.1.0",
-                                        "encoder": d.get("review", {}).get("render", {}).get("encoder")})
-    project.save(proj)
+    if profile not in (None, "draft", "final") or resolution not in (None, "source", "720") or fps not in (None, 24, 30):
+        raise ExportError("Perfil, resolucion o fps no admitidos.")
+    pkg = final / f"{slug}-paquete"
+    with tempfile.TemporaryDirectory(prefix=".export-", dir=final) as tmp:
+        stage = Path(tmp)
+        movie = stage / "new.mp4"
+        if any(v is not None for v in (profile, resolution, fps)):
+            filters = []
+            if resolution == "720":
+                filters.append("scale='if(lte(iw,ih),720,-2)':'if(lte(iw,ih),-2,720)'")
+            if fps:
+                filters.append(f"fps={fps}")
+            opts = ["-map", "0:v:0", "-map", "0:a:0?"]
+            if filters:
+                opts += ["-vf", ",".join(filters)]
+            opts += ["-c:v", "libx264", "-crf", "26" if profile == "draft" else "17", "-preset", "veryfast",
+                     "-c:a", "copy", "-movflags", "+faststart", str(movie)]
+            result = proc.run_ffmpeg(["-loglevel", "error"], [draft], opts, timeout=3600)
+            if result.returncode:
+                if "no space left" in (result.stderr or "").lower():
+                    raise OSError(errno.ENOSPC, "disco lleno")
+                raise ExportError("No se pudo codificar el archivo con el perfil seleccionado.")
+        else:
+            shutil.copyfile(draft, movie)
+        _write_package(proj, stage / "package")
+        archived = None
+        moved_pkg = installed_movie = installed_pkg = False
+        try:
+            if target.exists():
+                old = final / "_anteriores"
+                old.mkdir(exist_ok=True)
+                archived = safe_join(old, f"{slug}-{stamp}.mp4")
+                n = 1
+                while archived.exists():
+                    archived = safe_join(old, f"{slug}-{stamp}-{n}.mp4")
+                    n += 1
+                os.rename(target, archived)
+            if pkg.exists():
+                os.rename(pkg, stage / "previous-package")
+                moved_pkg = True
+            os.rename(movie, target)
+            installed_movie = True
+            os.rename(stage / "package", pkg)
+            installed_pkg = True
+            d["status"] = "exported"
+            d.setdefault("exports", []).append({"path": f"final/{slug}.mp4", "at": stamp, "engine": "bmedit 0.1.0",
+                                                "encoder": "libx264" if profile or resolution or fps else
+                                                d.get("review", {}).get("render", {}).get("encoder")})
+            project.save(proj)
+        except BaseException:
+            if installed_pkg:
+                os.rename(pkg, stage / "package")
+            if installed_movie:
+                target.unlink()
+            if moved_pkg:
+                os.rename(stage / "previous-package", pkg)
+            if archived and archived.exists():
+                os.rename(archived, target)
+            raise
     return {"final": str(target), "package": str(pkg)}
 
 
@@ -64,10 +117,10 @@ def _write_package(proj, pdir: Path) -> Path:
     for i, k in enumerate(d.get("keep", [])):
         lines.append(f"{i + 1} | {k['start']:.3f} | {k['end']:.3f} | {k['end'] - k['start']:.2f}s | {k.get('zoom', 1.0):.2f}")
     (pdir / "cortes.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    ass_file = proj.work / "subs.ass"
+    ass_file = proj.path("work/subs.ass")
     if ass_file.is_file():
         shutil.copyfile(ass_file, pdir / "subtitulos.ass")
-    words_file = proj.work / "words.json"
+    words_file = proj.path("work/words.json")
     if words_file.is_file():
         data = json.loads(words_file.read_text(encoding="utf-8"))
         keep = [(k["start"], k["end"]) for k in d.get("keep", [])]

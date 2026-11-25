@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
@@ -30,17 +31,63 @@ class Home(unittest.TestCase):
 
 class Settings(Home):
     def test_defaults_roundtrip_and_validation(self):
-        self.assertEqual(perf.load_settings(), {"performance_mode": "auto", "parallel_videos": 1})
+        self.assertEqual(perf.load_settings(), {"performance_mode": "auto", "parallel_videos": 1, "upscale": False, "interpolate": False})
         perf.save_settings("split", 3)
-        self.assertEqual(perf.load_settings(), {"performance_mode": "split", "parallel_videos": 3})
+        self.assertEqual(perf.load_settings(), {"performance_mode": "split", "parallel_videos": 3, "upscale": False, "interpolate": False})
         for bad in (("turbo", None), (None, 0), (None, 4), (None, True), (None, "2")):
             with self.assertRaises(perf.SettingsError):
                 perf.save_settings(*bad)
         self.assertEqual(perf.load_settings()["parallel_videos"], 3)
 
+    def test_quality_choices_persist_independently(self):
+        perf.save_settings(upscale=True)
+        self.assertTrue(perf.save_settings(interpolate=True)["upscale"])
+        self.assertTrue(perf.save_settings(upscale=False)["interpolate"])
+        with self.assertRaises(perf.SettingsError):
+            perf.save_settings(interpolate=1)
+
+    def test_performance_table_uses_logged_speeds_and_measured_estimates(self):
+        from bmedit import enhance_ai, serve
+        import io
+        srv = serve.Server(io.BytesIO(), io.BytesIO())
+        perf.log_speed("transcribe", "cpu", 5.0, 10.0)
+        with mock.patch.object(perf, "detect", return_value=HW_FULL), mock.patch.object(
+                enhance_ai, "available", return_value={"upscale": True, "interpolate": True, "gpu": "GPU"}):
+            table = srv.m_perf_table({"mode": "cpu_only"})
+        rows = {r["task"]: r for r in table["rows"]}
+        self.assertEqual(set(rows), set(perf.TASKS))
+        self.assertEqual(rows["max_quality"]["device"], "off")
+        self.assertEqual(rows["transcribe"]["measured"], "0.5 s/s")
+        self.assertEqual(rows["transcribe"]["measured_rtf"], 0.5)
+        self.assertEqual(table["quality"]["estimate_both_s"], enhance_ai.estimate(60, 30, interpolate=True))
+
+    def test_opt_in_quality_runs_before_review_and_cpu_mode_skips_it(self):
+        from bmedit import enhance_ai
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            draft = work / "draft.mp4"
+            draft.write_bytes(b"draft")
+            proj = mock.Mock(work=work)
+            proj.path.return_value = draft
+            def enhance(src, dst, **options):
+                self.assertEqual(src, draft)
+                self.assertFalse(options["upscale"])
+                self.assertTrue(options["interpolate"])
+                dst.write_bytes(b"enhanced")
+                return enhance_ai.EnhanceResult(str(dst), seconds=0.5, steps=["interpolate:x2"])
+            warnings, decisions = [], []
+            args = ({"upscale": False, "interpolate": True}, {"w": 360, "h": 640}, warnings, decisions, 2.0)
+            with mock.patch.object(enhance_ai, "enhance", side_effect=enhance) as run:
+                auto._enhance_draft(proj, "cpu_only", *args)
+                self.assertEqual(draft.read_bytes(), b"draft")
+                auto._enhance_draft(proj, "auto", *args)
+                run.assert_called_once()
+            self.assertEqual(draft.read_bytes(), b"enhanced")
+            self.assertEqual(decisions[0]["kind"], "max_quality")
+
     def test_corrupt_settings_fall_back_to_defaults(self):
         (self.home / "settings.json").write_text('{"performance_mode": "x", "parallel_videos": 99}', encoding="utf-8")
-        self.assertEqual(perf.load_settings(), {"performance_mode": "auto", "parallel_videos": 1})
+        self.assertEqual(perf.load_settings(), {"performance_mode": "auto", "parallel_videos": 1, "upscale": False, "interpolate": False})
         (self.home / "settings.json").write_text("no es json", encoding="utf-8")
         self.assertEqual(perf.load_settings()["performance_mode"], "auto")
 

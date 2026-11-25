@@ -97,7 +97,12 @@ class AutoPass(unittest.TestCase):
         p = project.load(self.proj.dir)
         p.data["status"] = "draft"
         project.save(p)
-        export.export_project(self.proj.dir, approved=True, now=datetime.datetime(2026, 11, 24, 10, 5, 0))
+        export.export_project(self.proj.dir, approved=True, now=datetime.datetime(2026, 11, 24, 10, 5, 0),
+                              profile="draft", resolution="720", fps=24)
+        from bmedit.media import probe_summary
+        info = probe_summary(r1["final"])
+        self.assertEqual(min(info["w"], info["h"]), 720)
+        self.assertEqual(info["fps"], 24)
         self.assertEqual(len(list((self.proj.dir / "final" / "_anteriores").glob("*.mp4"))), 1)
 
 

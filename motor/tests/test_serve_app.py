@@ -24,6 +24,84 @@ def _srv(name, dev=True):
 
 
 class Hardening(unittest.TestCase):
+    def test_busy_project_refuses_edits_and_workspace_switch(self):
+        srv, h, _root = _srv("busy-project")
+        proj = project.create_project(srv.ws, "cliente-demo", "busy", "hablado", "base-barketing", "1.0.0")
+        pid = proj.data["id"]
+        srv.busy_projects.add(pid)
+        for method in (srv.m_project_decide, srv.m_project_hook, srv.m_project_rerender):
+            with self.assertRaises(serve.RpcError) as err:
+                method({"project_id": pid})
+            self.assertEqual(err.exception.code, "E_BUSY")
+        with mock.patch.dict(os.environ, {"BMEDIT_HOME": str(h)}):
+            with self.assertRaises(serve.RpcError) as err:
+                srv.m_ws_open({"workspace_id": "agencia-test"})
+            self.assertEqual(err.exception.code, "E_BUSY")
+
+    def test_p3_export_in_flight_blocks_a_second_export_and_decisions_on_the_same_project(self):
+        import threading
+        srv, _h, _root = _srv("busy-dispatch")
+        proj = project.create_project(srv.ws, "cliente-demo", "busy-dispatch", "hablado", "base-barketing", "1.0.0")
+        pid = proj.data["id"]
+        proj.data["status"] = "draft"
+        proj.data["proposals"] = [{"id": "p1", "kind": "silence", "start": 1.0, "end": 2.0, "reason": "x", "confidence": 0.5,
+                                   "status": "proposed"}]
+        project.save(proj)
+        gate, started = threading.Event(), threading.Event()
+
+        def slow_export(_p):
+            started.set()
+            gate.wait(10)
+            return {"exported": True}
+        srv.methods["project.export"] = (slow_export, True)
+        out = io.BytesIO()
+        srv.stdout = out
+        line = lambda rid, method, params: json.dumps({"id": rid, "method": method, "params": params}).encode() + b"\n"
+        srv.handle_line(line(1, "project.export", {"project_id": pid, "approve": True}))
+        self.assertTrue(started.wait(5))
+        before = (proj.dir / "project.json").read_bytes()
+        srv.handle_line(line(2, "project.export", {"project_id": pid, "approve": True}))
+        srv.handle_line(line(3, "project.decide", {"project_id": pid, "decisions": [{"id": "p1", "status": "accepted"}]}))
+        srv.handle_line(line(4, "project.rerender", {"project_id": pid}))
+        self.assertEqual((proj.dir / "project.json").read_bytes(), before)
+        gate.set()
+        for t in list(srv.threads):
+            t.join(10)
+        replies = {r["id"]: r for r in (json.loads(x) for x in out.getvalue().decode().splitlines()) if "id" in r}
+        self.assertEqual(replies[1]["result"], {"exported": True})
+        for rid in (2, 3, 4):
+            self.assertEqual(replies[rid]["error"]["code"], "E_BUSY", replies[rid])
+        self.assertEqual(srv.busy_projects, set())               # released when the export finished
+
+    def test_p4_a_failed_run_keeps_no_absolute_path_in_the_project_warnings(self):
+        from bmedit import auto
+        src = S.make_clip(S.tmpdir("p4-src") / "clip.mp4", seconds=4)
+        ws = S.make_workspace("agency", name="p4-ws")
+        secret = "C:\\Users\\Job\\clientes\\acme-secreto\\videos\\x.wav"
+
+        def backend(_wav, _lang, _prompt):
+            raise FileNotFoundError(2, "No such file", secret)
+        with self.assertRaises(Exception):
+            auto.run_auto(src, ws, "cliente-demo", "p4", "hablado", "base-barketing", backend=backend, report=False,
+                          mode="cpu_only")
+        pj = next(ws.root.glob("clientes/cliente-demo/videos/*/project.json"))
+        warnings = json.loads(pj.read_text(encoding="utf-8"))["warnings"]
+        self.assertTrue(warnings)
+        for w in warnings:
+            self.assertNotIn("acme-secreto", w)
+            self.assertNotRegex(w, r"[A-Za-z]:[\\/]")
+
+    def test_clip_from_other_registered_workspace_is_refused(self):
+        srv, h, root = _srv("clip-owner")
+        other = S.tmpdir("other-workspace")
+        clip = other / "clip.mp4"
+        clip.touch()
+        registers = [{"id": srv.ws.id, "root": str(root)}, {"id": "office", "root": str(other)}]
+        with mock.patch.object(serve.launcher, "load_workspaces", return_value=registers):
+            with self.assertRaises(paths.PathError):
+                srv.m_clip_check({"path": str(clip)})
+
+
     def test_s5_errors_never_carry_absolute_paths(self):
         for exc in (FileNotFoundError(2, "No such file", "C:\\Users\\Job\\clientes\\acme-secreto\\videos\\x.mp4"),
                     paths.PathError("segmento '..' no permitido: 'C:\\\\Users\\\\Job\\\\clientes\\\\acme\\\\x.mp4'"),
@@ -189,7 +267,7 @@ class Flow(unittest.TestCase):
         # while it runs: no decisions, no second re-render, no export
         self.assertEqual(c.call("project.decide", {"project_id": pid, "decisions": [{"id": "p1", "status": "rejected"}]})["error"]["code"], "E_STATE")
         self.assertEqual(c.call("project.rerender", {"project_id": pid})["error"]["code"], "E_STATE")
-        self.assertEqual(c.call("project.export", {"project_id": pid, "approve": True})["error"]["code"], "E_EXPORT")
+        self.assertEqual(c.call("project.export", {"project_id": pid, "approve": True})["error"]["code"], "E_STATE")
         r2 = c.until_event("job.done", j2, timeout=240)["result"]
         self.assertEqual(r2["status"], "draft")
         g2 = c.ok("project.get", {"project_id": pid})

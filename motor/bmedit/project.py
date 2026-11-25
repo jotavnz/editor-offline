@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import media, schema
-from .paths import PathError, check_slug, is_reparse, safe_join, sanitize_filename
+from .paths import PathError, check_clip_path, check_slug, is_reparse, safe_join, sanitize_filename
 from .styles import Workspace
 
 MAX_PROJECT_JSON = 20_000_000
@@ -68,7 +68,9 @@ def import_clip(proj: Project, src_path) -> dict:
         raise PathError("Rutas de red o de dispositivo no permitidas para el clip.")
     if not os.path.isabs(s):
         s = os.path.abspath(s)
-    if not os.path.isfile(s) or is_reparse(s):
+    if os.name == "nt":
+        s = check_clip_path(s)
+    elif is_reparse(s) or not os.path.isfile(s):
         raise FileNotFoundError(f"El clip no existe o es un enlace: {os.path.basename(s)}")
     info = media.probe_summary(s)
     sha_src = media.sha256_file(s)

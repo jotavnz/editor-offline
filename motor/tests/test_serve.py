@@ -197,7 +197,7 @@ class Protocol(unittest.TestCase):
         try:
             self.assertEqual(c.ok("settings.get")["settings"]["parallel_videos"], 1)
             r = c.ok("settings.set", {"performance_mode": "cpu_only", "parallel_videos": 2})
-            self.assertEqual(r["settings"], {"performance_mode": "cpu_only", "parallel_videos": 2})
+            self.assertEqual(r["settings"], {"performance_mode": "cpu_only", "parallel_videos": 2, "upscale": False, "interpolate": False})
             self.assertEqual(c.ok("settings.get")["settings"]["performance_mode"], "cpu_only")
         finally:
             c.close()

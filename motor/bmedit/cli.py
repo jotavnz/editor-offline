@@ -52,6 +52,12 @@ def main(argv=None) -> int:
 
     sub.add_parser("system", help="mostrar herramientas detectadas")
 
+    sf = sub.add_parser("style-from", help="borrador de estilo desde un video de referencia (ADR-011; no se usa hasta revisarlo)")
+    sf.add_argument("video")
+    sf.add_argument("--out", required=True, help="carpeta de borradores (absoluta); se crea <out>/<id>/")
+    sf.add_argument("--no-ocr", action="store_true", help="no leer textos en pantalla (mas rapido)")
+    sf.add_argument("--no-lut", action="store_true", help="no sugerir un LUT")
+
     sv = sub.add_parser("serve", help="demonio JSON Lines por stdin/stdout para la app de escritorio (bmedit.ipc/1)")
     sv.add_argument("--dev", action="store_true", help="solo desarrollo y pruebas: habilita el clip de prueba")
 
@@ -74,6 +80,13 @@ def main(argv=None) -> int:
             from . import styles
             for st in styles.list_packs(_ws(args), args.owner):
                 print(f"{st.id}  v{st.version}  [{st.data['scope']}]  formatos: {', '.join(st.data['formats'])}")
+        elif args.cmd == "style-from":
+            import os
+            if not os.path.isabs(args.out):
+                raise ValueError("--out debe ser una ruta absoluta")
+            from .reference import style_from_reference   # imported here: librosa/onnxruntime only load for this command
+            r = style_from_reference(args.video, args.out, ocr=not args.no_ocr, suggest_lut=not args.no_lut)
+            print(json.dumps({"style_id": r["style_id"], "paths": r["paths"], "warnings": r["warnings"]}, indent=2, ensure_ascii=False))
         elif args.cmd == "system":
             from . import transcribe
             print("ffmpeg:", proc.ffmpeg_path())

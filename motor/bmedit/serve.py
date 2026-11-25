@@ -9,7 +9,8 @@ Protocol `bmedit.ipc/1`
   response  {"id": <int>, "result": {...}}  |  {"id": <int|null>, "error": {"code": "E_...", "message": "..."}}
   event     {"event": "progress"|"job.done"|"job.error"|"job.cancelled", ...}
 Methods: hello, system.info, settings.get, settings.set, workspace.list, workspace.open, styles.list, job.start,
-job.cancel, job.list, project.list, project.get, report.path, project.export (needs approve=true).
+job.cancel, job.list, project.list, project.get, report.path, project.export (needs approve=true), clip.check, project.decide,
+project.rerender, project.proxy (540p preview of the source, ADR-005), project.hook (choose 1 of the 3 hooks), style.fromReference (queued job: style draft from a reference video, ADR-011/R5), style.saveDraft.
 
 Rules: every request is checked against a closed schema (unknown fields are rejected); the renderer-facing ids are
 workspace ids, project ids (uuid) and job ids; the only path a request may carry is the clip a person dropped
@@ -22,6 +23,8 @@ import errno
 import json
 import os
 import re
+import shutil
+import tempfile
 import sys
 import threading
 import time
@@ -31,7 +34,7 @@ from pathlib import Path
 from . import export as export_mod
 from . import guard, home, jobqueue, launcher, media, perf, proc, project, schema, styles
 from . import paths
-from .paths import PathError, _check_segment, check_slug, is_reparse, safe_join
+from .paths import PathError, check_clip_path as _check_clip, redact, check_slug, is_reparse, safe_join
 
 PROTOCOL = "bmedit.ipc/1"
 ENGINE = "bmedit 0.1.0"
@@ -39,12 +42,20 @@ MAX_LINE = 1_000_000
 CLIP_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
 STEP_LABELS = {"queued": "En cola", "import": "Importando el clip", "transcribe": "Transcribiendo", "cuts": "Buscando cortes",
                "quality": "Midiendo luz, color y voz", "render": "Armando el borrador", "review": "Revisando el borrador",
-               "report": "Escribiendo el informe", "done": "Listo"}
+               "report": "Escribiendo el informe", "done": "Listo",
+               # style from a reference (R5): the analyzer's stages
+               "probe": "Leyendo la referencia", "shots": "Midiendo el ritmo de cortes", "audio": "Escuchando golpes y musica",
+               "text": "Leyendo los textos en pantalla", "grade": "Midiendo el color", "draft": "Escribiendo el borrador de estilo"}
+DRAFTS_DIR = "referencias/borradores"     # R5: drafts live next to the references, outside the style folders until saved
+DRAFT_FILES = ("analysis.json", "01-analisis-referencia.md")
+DRAFT_FONT_FILES = ("Inter-Medium.ttf", "LICENSE-Inter-OFL.txt")
+MAX_FIELDS = 200
 MAX_PROJECT_SCAN = 500
 MAX_QUEUE = 20            # S-6: jobs waiting; more are refused with E_BUSY
 MAX_FINISHED_JOBS = 200   # S-6: finished jobs kept in memory (job.list)
 MAX_CONTACT_FRAMES = 60
 MAX_DECISIONS = 500
+UNREVIEWED = "sin revisar"
 
 SLUG = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9-]{0,62}\Z"}
 UUID = {"type": "string", "pattern": r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z"}
@@ -59,8 +70,10 @@ def _obj(required=(), **props):
 SCHEMAS = {
     "hello": EMPTY,
     "system.info": EMPTY,
+    "perf.table": _obj(["mode"], mode={"enum": list(perf.MODES)}),
     "settings.get": EMPTY,
-    "settings.set": {**_obj(performance_mode={"enum": list(perf.MODES)}, parallel_videos={"type": "integer", "minimum": 1, "maximum": 3}),
+    "settings.set": {**_obj(performance_mode={"enum": list(perf.MODES)}, parallel_videos={"type": "integer", "minimum": 1, "maximum": 3},
+                            upscale={"type": "boolean"}, interpolate={"type": "boolean"}),
                      "minProperties": 1},
     "workspace.list": EMPTY,
     "workspace.open": _obj(["workspace_id"], workspace_id=SLUG),
@@ -76,13 +89,18 @@ SCHEMAS = {
     "project.list": EMPTY,
     "project.get": _obj(["project_id"], project_id=UUID),
     "report.path": _obj(["project_id"], project_id=UUID),
-    "project.export": _obj(["project_id", "approve"], project_id=UUID, approve={"type": "boolean"}),
+    "project.export": _obj(["project_id", "approve"], project_id=UUID, approve={"type": "boolean"},
+                           profile={"enum": ["draft", "final"]}, resolution={"enum": ["source", "720"]}, fps={"enum": [24, 30]}),
     "clip.check": _obj(["path"], path={"type": "string", "minLength": 1, "maxLength": 1024}),
     "project.decide": _obj(["project_id", "decisions"], project_id=UUID,
                            decisions={"type": "array", "minItems": 1, "maxItems": 200, "items": _obj(
                                ["id", "status"], id={"type": "string", "pattern": r"^p[0-9]{1,6}\Z"},
                                status={"enum": ["proposed", "accepted", "rejected"]})}),
     "project.rerender": _obj(["project_id"], project_id=UUID),
+    "project.proxy": _obj(["project_id"], project_id=UUID),
+    "project.hook": _obj(["project_id", "choice"], project_id=UUID, choice={"type": "integer", "minimum": 0, "maximum": 9}),
+    "style.fromReference": _obj(["path"], path={"type": "string", "minLength": 1, "maxLength": 1024}, owner=SLUG),
+    "style.saveDraft": _obj(["style_id"], style_id=SLUG, owner=SLUG),
 }
 
 
@@ -102,9 +120,13 @@ class _Job:
         self.t0 = time.monotonic()
         self.on_cancel = None     # called when the job is cancelled while still queued (restores a re-rendered project)
 
+    @property
+    def kind(self):
+        return self.params.get("_kind", "auto")
+
     def summary(self):
-        return {"job_id": self.id, "state": self.state, "step": self.step, "pct": self.pct,
-                "owner": self.params["owner"], "name": self.params["name"]}
+        return {"job_id": self.id, "kind": self.kind, "state": self.state, "step": self.step, "pct": self.pct,
+                "owner": self.params.get("owner", ""), "name": self.params.get("name", "")}
 
 
 class Server:
@@ -123,8 +145,10 @@ class Server:
         self.threads: list = []
         self.exporting = 0            # S-4: exports in flight; the workspace cannot change meanwhile
         self.stopping = False
+        self.busy_projects: set[str] = set()
         self.methods = {
             "hello": (self.m_hello, False), "system.info": (self.m_system_info, True), "settings.get": (self.m_settings_get, False),
+            "perf.table": (self.m_perf_table, True),
             "settings.set": (self.m_settings_set, False), "workspace.list": (self.m_ws_list, False),
             "workspace.open": (self.m_ws_open, False), "styles.list": (self.m_styles_list, False),
             "job.start": (self.m_job_start, False), "job.cancel": (self.m_job_cancel, False), "job.list": (self.m_job_list, False),
@@ -132,6 +156,8 @@ class Server:
             "report.path": (self.m_report_path, False), "project.export": (self.m_export, True),
             "clip.check": (self.m_clip_check, True), "project.decide": (self.m_project_decide, False),
             "project.rerender": (self.m_project_rerender, False),
+            "project.proxy": (self.m_project_proxy, True), "project.hook": (self.m_project_hook, False),
+            "style.fromReference": (self.m_style_from_reference, False), "style.saveDraft": (self.m_style_save_draft, False),
         }
 
     # ------------------------------------------------------------ output
@@ -150,6 +176,9 @@ class Server:
 
     # ------------------------------------------------------------ main loop
     def run(self) -> int:
+        reader = _PipeReader.wrap(self.stdin)
+        if reader is not None:
+            self.stdin = reader
         while not self.stopping:
             try:
                 raw = self.stdin.readline(MAX_LINE + 1)
@@ -198,6 +227,16 @@ class Server:
             self.in_flight.add(rid)
         fn, threaded = self.methods[method]
         if threaded:
+            self.threads = [t for t in self.threads if t.is_alive()]
+            if len(self.threads) >= MAX_QUEUE:
+                self.in_flight.discard(rid)
+                return self.error(rid, "E_BUSY", "hay demasiadas operaciones pendientes")
+            if method in ("project.export", "project.proxy"):
+                with self.lock:
+                    if params["project_id"] in self.busy_projects:
+                        self.in_flight.discard(rid)
+                        return self.error(rid, "E_BUSY", "el proyecto esta ocupado")
+                    self.busy_projects.add(params["project_id"])
             t = threading.Thread(target=self._dispatch, args=(rid, method, fn, params), daemon=True)
             self.threads.append(t)
             t.start()
@@ -218,6 +257,8 @@ class Server:
         finally:
             with self.lock:
                 self.in_flight.discard(rid)
+                if method in ("project.export", "project.proxy"):
+                    self.busy_projects.discard(params["project_id"])
 
     def shutdown(self):
         with self.lock:
@@ -287,11 +328,30 @@ class Server:
         return {"hardware": hw, "settings": st, "modes": _modes(), "routes": perf.routes(st["performance_mode"], hw),
                 "speeds": perf.speed_summary()}
 
+    def m_perf_table(self, p):
+        from . import enhance_ai
+        available = enhance_ai.available()
+        quality = dict(available, estimate_upscale_s=enhance_ai.estimate(60, 30),
+                       estimate_interpolate_s=enhance_ai.estimate(60, 30, upscale=False, interpolate=True),
+                       estimate_both_s=enhance_ai.estimate(60, 30, interpolate=True))
+        speeds = perf.speed_summary()
+        rows = []
+        for task, route in perf.routes(p["mode"]).items():
+            if task == "max_quality":
+                gpu = available["upscale"] or available["interpolate"]
+                enabled = gpu and p["mode"] != "cpu_only"
+                route.update(device="gpu" if enabled else "off", backend="Vulkan" if enabled else "",
+                             note="Opcional" if enabled else "Solo CPU" if gpu else "Falta modelo o GPU compatible")
+            measured = speeds.get(f"{task}/{route['device']}", {}).get("median_rtf")
+            rows.append(dict(route, label=perf.TASK_LABELS[task], measured=None if measured is None else f"{measured:g} s/s",
+                             measured_rtf=measured))
+        return {"rows": rows, "quality": quality}
+
     def m_settings_get(self, _p):
         return {"settings": perf.load_settings(), "modes": _modes()}
 
     def m_settings_set(self, p):
-        return {"settings": perf.save_settings(p.get("performance_mode"), p.get("parallel_videos")), "modes": _modes()}
+        return {"settings": perf.save_settings(**p), "modes": _modes()}
 
     def m_ws_list(self, _p):
         return {"workspaces": [{"workspace_id": w["id"], "kind": w["kind"], "label": w["label"]} for w in launcher.load_workspaces()]}
@@ -302,7 +362,7 @@ class Server:
         if w is None:
             raise RpcError("E_NOT_FOUND", "espacio desconocido")
         with self.lock:
-            if self.running or self.queue or self.exporting:
+            if self.running or self.queue or self.exporting or self.busy_projects:
                 raise RpcError("E_BUSY", "hay videos en proceso: espere o cancele antes de cambiar de espacio")
             self.ws = styles.Workspace(w["id"], w["kind"], Path(w["root"]))
             self.projects = {}
@@ -314,8 +374,104 @@ class Server:
     def m_styles_list(self, p):
         ws = self.need_ws()
         packs = styles.list_packs(ws, p.get("owner"))
+        root = os.path.realpath(ws.root)
         return {"styles": [{"style_id": s.id, "name": s.data["name"], "version": s.version, "scope": s.data["scope"],
+                            "origin": "workspace" if paths.is_inside(root, s.dir) else "app",
+                            "reviewed": (s.data.get("provenance") or {}).get("review") != UNREVIEWED,
                             "formats": [{"format": k, "label": v["label"]} for k, v in s.data["formats"].items()]} for s in packs]}
+
+    # ---- style from a reference (R5 / ADR-011)
+    def m_style_from_reference(self, p):
+        """Queued job (15 s to 2 min): measure a reference video and write a DRAFT pack in referencias/borradores/<id>/.
+        The draft is not a style yet: styles.list does not see it until style.saveDraft copies it (REQ-093)."""
+        ws = self.need_ws()
+        clip = self._workspace_clip(p["path"])
+        owner = p.get("owner")
+        if owner and not safe_join(ws.root, f"{ws.owners_dir}/{owner}").is_dir():
+            raise RpcError("E_NOT_FOUND", f"no existe {ws.owners_dir}/{owner} en este espacio")
+        job = self._enqueue({"_kind": "reference", "_clip": clip, "owner": owner or "", "name": "estilo-desde-ejemplo"}, ws, None)
+        return {"job_id": job.id, "state": job.state}
+
+    def _run_reference(self, job, cb):
+        from .reference import style_from_reference   # heavy imports (librosa, onnxruntime) only when a reference is analysed
+        ws = job.ws
+        drafts = safe_join(ws.root, DRAFTS_DIR)        # no link on the way (same rule as every folder we write into)
+        drafts.mkdir(parents=True, exist_ok=True)
+        floor = {"probe": 2, "shots": 10, "audio": 30, "text": 50, "grade": 90}
+        last = [0]
+
+        def progress(stage, frac):
+            if stage in floor:
+                pct = max(last[0], floor[stage], min(95, int(round(frac * 95))))
+                last[0] = pct
+                cb(stage, pct)
+        cb("probe", 1)
+        with tempfile.TemporaryDirectory(dir=drafts) as stage:
+            r = style_from_reference(self._workspace_clip(job.params["_clip"]), stage, progress=progress)
+            proc.check_cancel()
+            sid = check_slug(r["style_id"])
+            dest = safe_join(drafts, sid)
+            # A repeated analysis can have the same style id. Publish only complete drafts.
+            with self.lock:
+                fresh = safe_join(stage, sid)
+                if dest.exists():
+                    # Same input digest and the same generated pack. A person can reopen
+                    # an unfinished review after restarting the application.
+                    existing = safe_join(drafts, f"{sid}/style.json")
+                    if existing.stat().st_size > styles.MAX_STYLE_BYTES or existing.read_bytes() != (fresh / "style.json").read_bytes():
+                        raise FileExistsError("Ya existe un borrador distinto con este identificador.")
+                else:
+                    os.rename(fresh, dest)
+        cb("draft", max(last[0], 97))
+        fields = [{"path": k, "value": v.get("value"), "confidence": v.get("confidence"), "score": v.get("score"),
+                   "evidence": str(v.get("evidence", ""))[:300]} for k, v in list(r["fields"].items())[:MAX_FIELDS]]
+        return {"kind": "reference", "style_id": r["style_id"], "draft_dir": f"{DRAFTS_DIR}/{r['style_id']}", "fields": fields,
+                "warnings": [redact(w)[:300] for w in r.get("warnings", [])][:50], "elapsed_s": r.get("elapsed_s")}
+
+    def m_style_save_draft(self, p):
+        """Copy a draft into the workspace's style folder, marked "sin revisar" (provenance.review) until the style editor
+        (phase 3) records a review. Fixed file names only; never overwrites; the copy must load as a pack."""
+        ws = self.need_ws()
+        sid, owner = p["style_id"], p.get("owner")
+        if ws.kind == "office" and not owner:
+            raise RpcError("E_INVALID_PARAMS", "en la oficina un estilo se guarda en una marca: indique owner")
+        src = safe_join(ws.root, f"{DRAFTS_DIR}/{sid}")
+        if not (src / "style.json").is_file() or is_reparse(src / "style.json"):
+            raise RpcError("E_NOT_FOUND", "no hay un borrador con ese id en este espacio")
+        if owner and not safe_join(ws.root, f"{ws.owners_dir}/{owner}").is_dir():
+            raise RpcError("E_NOT_FOUND", f"no existe {ws.owners_dir}/{owner} en este espacio")
+        rel_base = f"{ws.owners_dir}/{owner}/estilo-video" if owner else "estilos-video"
+        styles.load_pack(src)                                   # the draft itself must be a valid pack
+        data = json.loads((src / "style.json").read_text(encoding="utf-8"))
+        data["scope"] = ws.kind
+        data.setdefault("provenance", {})["review"] = UNREVIEWED
+        base = safe_join(ws.root, rel_base)
+        base.mkdir(parents=True, exist_ok=True)
+        dest = safe_join(base, sid)
+        if dest.exists():
+            raise FileExistsError(f"Ya existe un estilo con el id {sid} en {rel_base}: no se reemplaza.")
+        tmp = Path(tempfile.mkdtemp(prefix=".draft-", dir=base))
+        try:
+            (tmp / "fonts").mkdir(parents=True)
+            (tmp / "style.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            for name in DRAFT_FILES:
+                f = safe_join(src, name)
+                if f.is_file() and not is_reparse(f):
+                    shutil.copyfile(f, tmp / name)
+            for name in DRAFT_FONT_FILES:
+                f = safe_join(src, "fonts/" + name)
+                if f.is_file() and not is_reparse(f):
+                    shutil.copyfile(f, tmp / "fonts" / name)
+            os.rename(tmp, dest)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        try:
+            st = styles.load_pack(dest)
+        except styles.StyleError:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise
+        return {"style_id": st.id, "name": st.data["name"], "reviewed": False, "location": f"{rel_base}/{sid}"}
 
     # ---- jobs
     def m_job_start(self, p):
@@ -324,7 +480,7 @@ class Server:
         if src["kind"] == "file":
             if "path" not in src:
                 raise RpcError("E_INVALID_PARAMS", "source.path es obligatorio para un archivo")
-            clip = _check_clip(src["path"])
+            clip = self._workspace_clip(src["path"])
         else:
             if not self.dev:
                 raise RpcError("E_FORBIDDEN", "el clip de prueba solo existe en modo desarrollo")
@@ -336,6 +492,8 @@ class Server:
         if not owner_dir.is_dir():
             raise RpcError("E_NOT_FOUND", f"no existe {ws.owners_dir}/{p['owner']} en este espacio")
         style = styles.resolve_pack(p["style"], ws, p["owner"])
+        if (style.data.get("provenance") or {}).get("review") == UNREVIEWED:
+            raise RpcError("E_STYLE", "Este estilo todavia esta sin revisar.")
         style.format(p["format"])
         job = self._enqueue(dict(p, _clip=clip), ws, style)
         return {"job_id": job.id, "state": job.state}
@@ -387,6 +545,11 @@ class Server:
             cb = self._progress_cb(job)
             if job.cancel.is_set():
                 raise proc.Cancelled()
+            if job.kind == "reference":
+                result = self._run_reference(job, cb)
+                job.state, job.pct, job.step = "done", 100, "done"
+                self.emit({"event": "job.done", "job": job.id, "result": result})
+                return
             cb("import", 2)
             from . import auto
             kw = {}
@@ -397,7 +560,8 @@ class Server:
                 pr = job.params["_rerender"]
                 dd = pr.data
                 res = auto.run_auto(None, job.ws, dd["owner"]["slug"], dd["slug"], dd["format"], dd["style"]["pack"], reuse=pr,
-                                    hook_text=(dd.get("hook") or {}).get("text") if (dd.get("hook") or {}).get("source") == "manual" else None,
+                                    hook_text=_hook_for_render(dd.get("hook") or {}),
+                                    hook_source=(dd.get("hook") or {}).get("source") if (dd.get("hook") or {}).get("source") in ("manual", "chosen") else None,
                                     style=job.style, limits=self.limits, progress=cb, **kw)
             else:
                 clip = job.params["_clip"] or self._make_test_clip()
@@ -409,9 +573,13 @@ class Server:
             job.state, job.pct, job.step = "done", 100, "done"
             self.emit({"event": "job.done", "job": job.id, "result": summary})
         except proc.Cancelled:
+            if job.on_cancel:
+                job.on_cancel()
             job.state = "cancelled"
             self.emit({"event": "job.cancelled", "job": job.id})
         except Exception as e:  # noqa: BLE001
+            if job.on_cancel:
+                job.on_cancel()
             code, msg = _map_error(e)
             if code == "E_INTERNAL":
                 print(f"[serve] job {job.id}: {redact(traceback.format_exc())}", file=sys.stderr)
@@ -497,7 +665,7 @@ class Server:
             "style": d["style"], "created": d["created"],
             "sources": [{k: s.get(k) for k in ("id", "duration", "has_audio", "w", "h", "fps")} for s in d["sources"]],
             "keep": d.get("keep", []), "cuts": d.get("cuts", []), "proposals": d.get("proposals", []),
-            "hook": d.get("hook"), "checks": d.get("review", {}).get("checks", []), "warnings": d.get("warnings", []),
+            "hook": d.get("hook"), "checks": d.get("review", {}).get("checks", []), "warnings": [redact(w) for w in d.get("warnings", [])],
             "timings": d.get("timings", {}),
             "decisions": [x for x in d.get("decisions", []) if isinstance(x, dict)][:MAX_DECISIONS],
             "duration_in": (d["sources"][0]["duration"] if d["sources"] else None),
@@ -507,10 +675,67 @@ class Server:
                                     if isinstance(v, dict)}},
             "contact_sheet": self._contact_sheet(pr, (d.get("review", {}).get("measured", {}) or {}).get("duration") or 0.0),
             "needs_render": _needs_render(d),
+            "hook_on_screen": self._hook_on_screen(d),
             "fallbacks": _fallbacks(d.get("warnings", [])),
             "files": {"draft": self._file(pr, "work/draft.mp4"), "report": self._file(pr, "informe.html"),
-                      "final": self._file(pr, f"final/{d['slug']}.mp4"), "poster": self._file(pr, "thumbnails/poster.jpg")},
+                      "final": self._file(pr, f"final/{d['slug']}.mp4"), "poster": self._file(pr, "thumbnails/poster.jpg"),
+                      "proxy": self._file(pr, "work/proxy.mp4")},
         }
+
+    def _hook_on_screen(self, d) -> bool:
+        """True when the project's format puts a hook text on screen (choosing a hook then changes the draft)."""
+        try:
+            fm = styles.resolve_pack(d["style"]["pack"], self.need_ws(), d["owner"]["slug"]).format(d["format"])
+        except (styles.StyleError, PathError, KeyError):
+            return False
+        return bool(fm.get("hook_text"))
+
+    # ---- review (task 2.4): preview proxy and hook choice
+    def m_project_proxy(self, p):
+        """540p proxy of the source with a short GOP (ADR-005); built once, then reused. Threaded: a 10 min clip takes a while."""
+        ws = self.need_ws()
+        pr = self.project_by_id(p["project_id"])
+        d = pr.data
+        if not d["sources"]:
+            raise RpcError("E_NOT_FOUND", "este proyecto no tiene clip")
+        src = d["sources"][0]
+        rel = self.rel(pr.dir)
+        safe_join(ws.root, rel + "/work")
+        clip = safe_join(ws.root, rel + "/" + src["path"])
+        if not clip.is_file():
+            raise RpcError("E_NOT_FOUND", "falta el clip original en raw/")
+        from . import proxy as proxy_mod
+        info = proxy_mod.ensure_proxy(clip, safe_join(ws.root, rel + "/work/proxy.mp4"), fps=src.get("fps"))
+        if not info["reused"]:
+            perf.log_speed("proxy", "cpu", info["elapsed_s"], info["duration"])
+        f = self._file(pr, "work/proxy.mp4")
+        if f is None:
+            raise RpcError("E_NOT_FOUND", "no se pudo preparar la vista previa")
+        return {"proxy": f, "duration": info["duration"], "w": info["w"], "h": info["h"], "fps": info["fps"], "reused": info["reused"],
+                "elapsed_s": info["elapsed_s"], "keep": d.get("keep", []), "cuts": d.get("cuts", [])}
+
+    def m_project_hook(self, p):
+        """Choose one of the hook candidates. The draft changes on the next re-render (needs_render until then)."""
+        pr = self.project_by_id(p["project_id"])
+        d = pr.data
+        with self.lock:
+            if d["id"] in self.busy_projects:
+                raise RpcError("E_BUSY", "el proyecto esta ocupado")
+            if d["status"] not in ("draft", "reviewed", "exported"):
+                raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': espere a que termine")
+            if not self._hook_on_screen(d):
+                raise RpcError("E_STATE", "este formato no lleva texto de gancho en pantalla")
+            h = d.get("hook") or {}
+            cands = [c for c in (h.get("candidates") or []) if isinstance(c, dict) and isinstance(c.get("text"), str)]
+            if p["choice"] >= len(cands):
+                raise RpcError("E_NOT_FOUND", "no existe esa opcion de gancho")
+            c = cands[p["choice"]]
+            lines = [str(x)[:120] for x in (c.get("lines") or []) if isinstance(x, str)][:3] or [c["text"][:200]]
+            rendered = h["rendered"] if isinstance(h.get("rendered"), str) else (h.get("text") or "").replace("\n", " ").strip()
+            h.update(source="chosen", text=c["text"][:200], lines=lines, rendered=rendered, pending=(rendered != c["text"].strip()))
+            d["hook"] = h
+            project.save(pr)
+        return {"hook": h, "needs_render": _needs_render(d)}
 
     def m_report_path(self, p):
         f = self._file(self.project_by_id(p["project_id"]), "informe.html")
@@ -526,11 +751,13 @@ class Server:
         rel = self.rel(pr.dir)
         safe_join(ws.root, rel + "/final")            # S-4: no link in final/ or work/ (a junction would divert the write)
         safe_join(ws.root, rel + "/work/draft.mp4")
+        if _needs_render(pr.data):
+            raise RpcError("E_STATE", "arme el borrador con los cambios antes de exportar")
         with self.lock:
             self.exporting += 1
         try:
             with self.limits.slot("export"):
-                res = export_mod.export_project(pr.dir, approved=True)
+                res = export_mod.export_project(pr.dir, approved=True, **{k: p[k] for k in ("profile", "resolution", "fps") if k in p})
             return {"final": {"rel": self.rel(res["final"]), "abs": res["final"]},
                     "package": {"rel": self.rel(res["package"]), "abs": res["package"]}}
         finally:
@@ -538,9 +765,17 @@ class Server:
                 self.exporting -= 1
 
     # ---- clip intake, proposals, re-render
+    def _workspace_clip(self, path):
+        clip = _check_clip(path)
+        ws = self.need_ws()
+        for other in launcher.load_workspaces():
+            if other["id"] != ws.id and paths.is_inside(other["root"], clip):
+                raise PathError("el clip pertenece a otro espacio")
+        return clip
+
     def m_clip_check(self, p):
         """Validates the clip a person chose (same allow-list as job.start) and probes it. Returns facts, never the path."""
-        path = _check_clip(p["path"])
+        path = self._workspace_clip(p["path"])
         info = media.probe_summary(path)
         if not info.get("has_video"):
             raise proc.MediaRejected("El archivo no tiene video: el editor necesita imagen.")
@@ -551,6 +786,8 @@ class Server:
         pr = self.project_by_id(p["project_id"])
         d = pr.data
         with self.lock:
+            if d["id"] in self.busy_projects:
+                raise RpcError("E_BUSY", "el proyecto esta ocupado")
             if d["status"] not in ("draft", "reviewed", "exported"):
                 raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': espere a que termine")
             by_id = {x["id"]: x for x in d.get("proposals", [])}
@@ -567,9 +804,11 @@ class Server:
         pr = self.project_by_id(p["project_id"])
         d = pr.data
         with self.lock:
+            if d["id"] in self.busy_projects:
+                raise RpcError("E_BUSY", "el proyecto esta ocupado")
             if d["status"] not in ("draft", "reviewed", "exported"):
                 raise RpcError("E_STATE", f"el proyecto esta en estado '{d['status']}': solo se vuelve a armar un borrador")
-            if not d["sources"] or not (pr.dir / d["sources"][0]["path"]).is_file():
+            if not d["sources"] or not pr.path(d["sources"][0]["path"]).is_file():
                 raise RpcError("E_NOT_FOUND", "falta el clip original en raw/")
             style = styles.resolve_pack(d["style"]["pack"], ws, d["owner"]["slug"])
             prev = d["status"]
@@ -604,51 +843,21 @@ def _is_slug(name: str) -> bool:
         return False
 
 
-_CLIP_PATH = re.compile(r"[A-Za-z]:[\\/](?!.*[\\/]{2})[^\x00]+")
-
-
-def _check_clip(path: str) -> str:
-    """The one path a request may carry: a clip the person chose. Read-only. Allow-list (S-1): a drive letter, then plain
-    segments. NT prefixes, UNC, device paths, NTFS streams, network or mapped drives, reserved names and links
-    anywhere on the way are all refused before any tool opens the file (an SMB path would leak the NTLM hash)."""
-    if not isinstance(path, str) or "\x00" in path or not _CLIP_PATH.fullmatch(path):
-        raise PathError("la ruta del clip debe ser local y absoluta, con letra de unidad (sin rutas de red ni de dispositivo)")
-    if ":" in path[2:]:
-        raise PathError("':' no permitido en la ruta del clip (flujos alternos NTFS)")
-    segs = re.split(r"[\\/]", path[3:])
-    for seg in segs:
-        _check_segment(seg, path)
-    if os.path.splitext(path)[1].lower() not in CLIP_EXTS:
-        raise PathError("tipo de archivo no permitido (mp4, mov, m4v, mkv, webm o avi)")
-    if paths.is_remote_drive(path):
-        raise PathError("unidad de red no permitida para el clip")
-    if not os.path.isfile(path):
-        raise FileNotFoundError("el clip no existe")
-    cur = path[:3]
-    for seg in segs:
-        cur = os.path.join(cur, seg)
-        if is_reparse(cur):
-            raise PathError("enlaces o uniones no permitidos en la ruta del clip")
-    real = os.path.realpath(path)
-    if os.path.splitdrive(real)[0].lower() != path[:2].lower():
-        raise PathError("la ruta del clip sale de su unidad")
-    return path
-
-
-_ABS_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|//)[^'\"\r\n]*")
-
-
-def redact(text) -> str:
-    """S-5: an absolute path (drive, UNC) in a message becomes its file name: no folders or client names from the tree."""
-    def name(m):
-        tail = re.split(r"[\\/]+", m.group(0).rstrip("\\/"))[-1]
-        return tail[:80] or "<ruta>"
-    return _ABS_PATH.sub(name, str(text))
+def _hook_for_render(h: dict):
+    """The hook text a re-render must keep: the person's own text, or the candidate they chose (with its line breaks)."""
+    if h.get("source") == "manual":
+        return h.get("text")
+    if h.get("source") == "chosen":
+        lines = [x for x in (h.get("lines") or []) if isinstance(x, str) and x.strip()]
+        return "\n".join(lines) if lines else h.get("text")
+    return None
 
 
 def _needs_render(d) -> bool:
-    """True when a decision (accepted/rejected) is not yet reflected in the draft. Cuts are snapped to whole frames, so a
-    proposal counts as applied when most of its span (>= 60 %) lies inside the applied cuts."""
+    """True when a decision (accepted/rejected cut, chosen hook) is not yet reflected in the draft. Cuts are snapped to whole
+    frames, so a proposal counts as applied when most of its span (>= 60 %) lies inside the applied cuts."""
+    if (d.get("hook") or {}).get("pending"):
+        return True
     cuts = [(c["start"], c["end"]) for c in d.get("cuts", [])]
     for x in d.get("proposals", []):
         span = max(1e-6, x["end"] - x["start"])
@@ -665,7 +874,7 @@ def _map_error(e):
 
 def _fallbacks(warnings) -> list:
     """GPU -> CPU notices the engine wrote (transcription or encoder): the person is told, the run is not stopped."""
-    return [str(w)[:200] for w in warnings if "se repitio en CPU" in str(w)]
+    return [redact(w)[:200] for w in warnings if "se repitio en CPU" in str(w)]
 
 
 def _map_error_raw(e):
@@ -677,7 +886,7 @@ def _map_error_raw(e):
         return "E_STYLE", str(e)[:300]
     if isinstance(e, export_mod.ExportError):
         return "E_EXPORT", str(e)[:300]
-    if isinstance(e, proc.MediaRejected):
+    if isinstance(e, proc.MediaRejected) or type(e).__name__ == "ReferenceError":
         return "E_MEDIA", str(e)[:300]
     if isinstance(e, proc.ToolError):
         return "E_TOOL", str(e)[:300]
@@ -717,9 +926,69 @@ def _fake_asr_backend(seconds=8, period=3.0, on=2.0, proposals=False):
     return backend
 
 
+class _PipeReader:
+    """Windows only. A synchronous ReadFile left pending on the stdin pipe blocks other calls on the same handle; loading a
+    native DLL in a worker thread (numpy, cv2, numba, soundfile, onnxruntime: the reference analyzer) then hangs until the
+    app sends its next request, which it does not do while it waits for the job's events. So the main loop never leaves a
+    read pending: it asks PeekNamedPipe how many bytes are there and reads only those (10 ms polling while idle)."""
+    POLL_S = 0.01
+
+    def __init__(self, fd: int, handle: int, peek):
+        self.fd, self.handle, self.peek = fd, handle, peek
+        self.buf = b""
+        self.eof = False
+
+    @classmethod
+    def wrap(cls, stream):
+        if os.name != "nt":
+            return None
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            return None                       # tests pass BytesIO: plain reads are fine there
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = msvcrt.get_osfhandle(fd)
+        k32.GetFileType.argtypes = [wintypes.HANDLE]
+        if k32.GetFileType(handle) != 3:     # FILE_TYPE_PIPE; a console or a file keeps the plain reader
+            return None
+        peek = k32.PeekNamedPipe
+        peek.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                         ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        peek.restype = wintypes.BOOL
+
+        def available():
+            n = wintypes.DWORD(0)
+            return n.value if peek(handle, None, 0, None, ctypes.byref(n), None) else None
+        return cls(fd, handle, available)
+
+    def readline(self, limit: int = -1) -> bytes:
+        while True:
+            i = self.buf.find(b"\n")
+            if i >= 0 and (limit < 0 or i < limit):
+                line, self.buf = self.buf[:i + 1], self.buf[i + 1:]
+                return line
+            if 0 <= limit <= len(self.buf):
+                line, self.buf = self.buf[:limit], self.buf[limit:]
+                return line
+            if self.eof:
+                line, self.buf = self.buf, b""
+                return line
+            n = self.peek()
+            if n is None:                     # the writer closed the pipe: EOF
+                self.eof = True
+            elif n == 0:
+                time.sleep(self.POLL_S)
+            else:
+                self.buf += os.read(self.fd, min(n, 1 << 20))
+
+
 def serve(dev: bool = False, stdin=None, stdout=None) -> int:
-    # Import the heavy modules (numpy...) on the MAIN thread before the read loop: importing numpy for the first time from a
-    # worker thread while the main thread sits in a blocking pipe read hangs on Windows (seen in the first E2E run).
+    # Import the common heavy modules (numpy...) on the MAIN thread before the read loop (faster first job). The hang they used
+    # to work around (a DLL load in a worker thread while the main thread sits in a blocking pipe read) is fixed for every
+    # module by _PipeReader, which never leaves a read pending.
     import numpy  # noqa: F401
     from . import auto, quality, transcribe, voice  # noqa: F401
     guard.install()

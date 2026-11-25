@@ -11,17 +11,56 @@ be switched off per clip (`off`), and are recorded with the measurement before a
 Each task asks the performance router (perf.py) for its device; every run writes measured speeds to the local log."""
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import os
 import time
+import tempfile
+from pathlib import Path
 
 from . import (proc, ass, cuts, highlights as hl, hooks, jobqueue, media, perf, project, quality, render, review, sfx,
                timeline, transcribe, voice, whispercpp)
-from .paths import is_reparse
+from .paths import is_reparse, redact
 from .styles import Style, Workspace, resolve_pack
 
-PENDING_NOTE = "Pendiente en fases siguientes: vista previa con proxy y Calidad maxima."
+def _enhance_draft(proj, mode, settings, source, warnings, decisions, out_duration):
+    from . import enhance_ai
+    upscale = settings["upscale"] and min(source["w"], source["h"]) < 1080
+    interpolate = settings["interpolate"]
+    if not upscale and not interpolate:
+        return
+    if mode == "cpu_only":
+        warnings.append("Calidad maxima requiere Vulkan y esta desactivada en Solo CPU.")
+        return
+    draft = proj.path("work/draft.mp4")
+    with tempfile.TemporaryDirectory(prefix=".quality-", dir=proj.work) as tmp:
+        enhanced = Path(tmp) / "enhanced.mp4"
+        result = enhance_ai.enhance(draft, enhanced, upscale=upscale, interpolate=interpolate, work_dir=tmp)
+        if result.skipped:
+            warnings.append(redact(result.notice or "No se pudo aplicar Calidad maxima."))
+            return
+        os.replace(enhanced, draft)
+    perf.log_speed("max_quality", "gpu", result.seconds, out_duration, backend="Vulkan")
+    decisions.append({"stage": "quality", "kind": "max_quality", "reason": ", ".join(result.steps),
+                      "status": "applied"})
+
+
+
+MAX_WORDS_JSON = 20_000_000
+
+
+def _load_cached_words(path) -> dict:
+    """P-9 (1): the transcript a re-render reuses is a local file; cap its size and check its shape before using it."""
+    if path.stat().st_size > MAX_WORDS_JSON:
+        raise ValueError("La transcripcion guardada es demasiado grande para reutilizarla.")
+    cd = json.loads(path.read_text(encoding="utf-8"))
+    ok = (isinstance(cd, dict) and isinstance(cd.get("words"), list) and isinstance(cd.get("segments"), list)
+          and all(isinstance(w, dict) and isinstance(w.get("word"), str) and isinstance(w.get("start"), (int, float))
+                  and isinstance(w.get("end"), (int, float)) for w in cd["words"]))
+    if not ok:
+        raise ValueError("La transcripcion guardada no tiene el formato esperado.")
+    return cd
 
 
 def _log(cb, msg):
@@ -44,21 +83,25 @@ def _prog(cb, step, device=None):
 def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id: str, *, hook_text: str | None = None,
              gpu: bool = False, mode: str | None = None, off=(), today: datetime.date | None = None, backend=None,
              model_path=None, gpu_backend=None, log=None, style: Style | None = None, limits: jobqueue.ResourceLimits | None = None,
-             report: bool = True, progress=None, reuse: project.Project | None = None) -> dict:
+             report: bool = True, progress=None, reuse: project.Project | None = None, hook_source: str | None = None) -> dict:
     t_all = time.perf_counter()
     timings = {}
     limits = limits or jobqueue.ResourceLimits()
     off = frozenset(off or ())
     style = style or resolve_pack(style_id, ws, owner_slug)
+    if (style.data.get("provenance") or {}).get("review") == "sin revisar":
+        raise ValueError("Este estilo todavia esta sin revisar.")
     fcfg = style.format(fmt)
     hw = perf.detect()
-    mode = mode or os.environ.get("BMEDIT_MODE") or ("gpu_first" if gpu else perf.load_settings()["performance_mode"])
+    settings = perf.load_settings()
+    mode = mode or os.environ.get("BMEDIT_MODE") or ("gpu_first" if gpu else settings["performance_mode"])
     routes = perf.routes(mode, hw)
     # `reuse`: re-assemble an existing project (the person accepted or rejected proposals): same clip in raw/, the transcript
     # of work/words.json (no second transcription), accepted proposals applied as cuts, rejected ones kept as rejected.
     prev_status = reuse.data["status"] if reuse is not None else None
     proj = reuse if reuse is not None else project.create_project(ws, owner_slug, slug, fmt, style.id, style.version, today=today)
     d = proj.data
+    previous = copy.deepcopy(d) if reuse is not None else None
     prior_proposals = list(d.get("proposals", [])) if reuse is not None else []
     d["status"] = "processing"
     d["routing"] = {"mode": mode, "label": perf.MODE_LABELS[mode], "tasks": routes,
@@ -78,7 +121,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         if not w:
             raise ValueError("El archivo no tiene video: el editor necesita imagen.")
         _log(log, f"Clip importado: {dur:.1f} s, {w}x{h} (modo {perf.MODE_LABELS[mode]})")
-        warnings = [PENDING_NOTE]
+        warnings = []
         decisions = []
 
         # ---- transcription
@@ -87,7 +130,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         cached = proj.work / "words.json"
         if reuse is not None and need_text and has_audio and cached.is_file() and not is_reparse(cached):
             _prog(progress, "transcribe", "cpu")
-            cd = json.loads(cached.read_text(encoding="utf-8"))
+            cd = _load_cached_words(cached)
             words, cues, model_label = cd["words"], cd["segments"], cd.get("model")
             brand_flags = (d.get("transcript") or {}).get("brand_flags", [])
             timings["transcribe_s"] = 0.0
@@ -182,7 +225,9 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
         hook_lines = hook_text.split("\n") if hook_text else None
         hcfg = style.data.get("hook", {})
         cands = hooks.hook_candidates(words, n=int(hcfg.get("candidates", 3)), exclude=plan["cuts"]) if words else []
-        d["hook"] = {"source": "manual" if hook_text else None, "text": hook_text, "candidates": cands}
+        d["hook"] = {"source": (hook_source or "manual") if hook_text else None, "text": hook_text, "candidates": cands}
+        if hook_lines and hook_source == "chosen":
+            d["hook"]["lines"] = hook_lines
         if fcfg.get("hook_text") and not hook_lines:
             top = hooks.choose_hook(cands)
             if top:
@@ -278,9 +323,8 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
             rinfo = render.render_draft(src_path, proj.work, keep, zp, w, h, style.data["canvas"]["fps"], has_audio,
                                         style.data["audio"]["lufs"], style.data["audio"]["true_peak"], ass_text, fonts,
                                         gpu=gpu_on, fx=fx)
+            _enhance_draft(proj, mode, settings, src, warnings, decisions, out_dur)
         timings["render_s"] = round(time.perf_counter() - t, 2)
-        if prev_draft.exists():
-            prev_draft.unlink()
         used = "cpu" if rinfo["encoder"] == "libx264" else rt["device"]
         perf.log_speed("export", used, timings["render_s"], out_dur, backend=rinfo["encoder"], note=rinfo.get("encoder_fallback", ""))
         if rinfo.get("encoder_fallback"):
@@ -339,15 +383,20 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
                 from . import report as report_mod
                 report_path = str(report_mod.build_report(proj, style, ws))
             except Exception as e:  # noqa: BLE001 - the draft is valid even if the report fails
-                warnings.append(f"No se pudo generar el informe: {type(e).__name__}: {str(e)[:200]}")
+                warnings.append(f"No se pudo generar el informe: {type(e).__name__}: {redact(e)[:200]}")
             timings["report_s"] = round(time.perf_counter() - t, 2)
         timings["total_s"] = round(time.perf_counter() - t_all, 2)
         d["timings"], d["warnings"] = timings, warnings
         project.save(proj)
+        if prev_draft.exists():
+            prev_draft.unlink()
         return {"project_dir": str(proj.dir), "draft": str(draft), "report": report_path, "checks": checks,
                 "timings": timings, "warnings": warnings, "keep": keep, "duration_in": dur, "duration_out": out_dur,
                 "mode": mode, "corrections_applied": applied, "sfx": len(sfx_plan["placements"])}
     except BaseException as e:
+        if previous is not None:
+            d.clear()
+            d.update(previous)
         d["status"] = prev_status if reuse is not None else "new"
         prev_d = proj.work / "draft.prev.mp4"
         if reuse is not None and prev_d.exists():       # the render did not finish: the previous draft is still the draft
@@ -356,7 +405,7 @@ def run_auto(clip, ws: Workspace, owner_slug: str, slug: str, fmt: str, style_id
             except OSError:
                 pass
         d["warnings"] = list(d.get("warnings", [])) + [
-            "Cancelado por la persona." if isinstance(e, proc.Cancelled) else f"Error: {type(e).__name__}: {str(e)[:300]}"]
+            "Cancelado por la persona." if isinstance(e, proc.Cancelled) else f"Error: {type(e).__name__}: {redact(e)[:300]}"]
         try:
             project.save(proj)
         finally:
