@@ -1,6 +1,6 @@
 # Plan por fases: Editor de Video Offline
 
-Versión 0.4 · 2026-11-24 (R4 resuelto, Fase 2 concreta) · **Reusar antes que construir** (ADR-015): las herramientas existentes entran temprano, por spikes cortos de evaluación. Lo automático sigue primero. Cada fase se planifica con `app-plan-phase`, la construye `app-developer` (pruebas primero) y se prueba solo en local. Job aprobó las instalaciones de este proyecto (2026-11-24); cada una igual pasa la aduana de `security-guardian` (S-06, S-09) y queda fijada con hash. Commits y repo remoto: solo con orden de Job.
+Versión 0.5 · 2026-11-25 (instalador y actualizador: ADR-017; editor y archivos de estilo: ADR-018) · Estado: Fase 1 hecha; Fase 2.0-2.2 hechas y firmadas; 2.3 en curso · **Reusar antes que construir** (ADR-015): las herramientas existentes entran temprano, por spikes cortos de evaluación. Lo automático sigue primero. Cada fase se planifica con `app-plan-phase`, la construye `app-developer` (pruebas primero) y se prueba solo en local. Job aprobó las instalaciones de este proyecto (2026-11-24); cada una igual pasa la aduana de `security-guardian` (S-06, S-09) y queda fijada con hash. Commits y repo remoto: solo con orden de Job.
 
 ## Resumen
 
@@ -10,12 +10,14 @@ Versión 0.4 · 2026-11-24 (R4 resuelto, Fase 2 concreta) · **Reusar antes que 
 | 1 | **Primera pasada automática (sin pantallas)** — en curso en `motor/` | Sí | faster-whisper + **Silero VAD ya incluido**, lógica de repeticiones de ai-video-editor, DeepFilterNet, pysubs2, filtros de ffmpeg, sonidos Kenney/CC0 + Film-Luts | `Editar automatico.bat` → borrador corregido + informe → confirmar → `final/` |
 | 1b | Spikes de reuso R1, R2, R3, R7 (en paralelo a la Fase 1) | Sí | modelos turbo/turbo-latam, DeepFilterNet, CrisperWhisper (permiso pendiente), biblioteca compartida | Decisiones medidas que la Fase 1 incorpora |
 | 2 | App: flujo automático | Sí | **Spike R4 hecho (ADR-016): app nueva sobre el boceto**, sin fork de CutScript/dawn-cut; piezas MIT sueltas, wavesurfer.js y react-virtuoso | El flujo principal con pantallas, en ambos espacios |
-| 3 | Editor para corregir (Asistido) | Sí | Componentes de edición por texto de la base elegida; OpenTimelineIO para exportar | Transcripción editable, paneles, exportar a otros editores |
+| 2.7 | **Instalador único de Windows** (ADR-017 §1) — reemplaza al lanzador `.bat` | Sí | electron-builder NSIS, Python embebido oficial, Windows Sandbox para probar | `BMEdit-Setup-<versión>.exe` (+ componentes al lado): app, motor, ffmpeg, whisper.cpp Vulkan, modelos, DeepFilterNet, biblioteca, firewall, desinstalador |
+| 3 | Editor para corregir (Asistido) **+ editor de estilos y archivos `.bmstyle`** (ADR-018) | Sí | Componentes de edición por texto de la base elegida; OpenTimelineIO para exportar; formulario generado del esquema | Transcripción editable, paneles, exportar a otros editores; crear/duplicar/ajustar estilos; importar/exportar estilos entre oficinas y PCs |
+| 3.5 | **Actualizador y canal de versiones** (ADR-017 §2-3) | No (justo después del MVP) | Repo privado de versiones, firma Ed25519 con `crypto` de Node | `BMEdit-Actualizador.exe` (solo cuando Job lo abre), actualización desde USB, volver a la versión anterior, proceso mensual de versiones probadas |
 | 4 | Más estilos y formatos con gráficos | No | Spike R6: MediaPipe + PyAutoFlip + PySceneDetect (reencuadre) | Gabriel B-I; clip de video largo; tarjetas |
 | 5 | Estilo desde ejemplo | No | Spike R5: PySceneDetect, librosa, RapidOCR, scikit-learn, beat_this | Borrador de estilo desde una referencia |
 | 6 | "Calidad máxima" | No | Spike R9: Real-ESRGAN / RIFE ncnn-vulkan | Escalado, interpolación, denoise fuerte |
 | 7 | Sugerencias con IA local | No | Spike R10: llama.cpp Vulkan + Qwen3 | Clips y ganchos sugeridos |
-| 8 | Mac e instalador | No | — | Versión para la Mac M4 y otras PCs |
+| 8 | Mac (instalador `.dmg` + mismo actualizador) y firma de código opcional | No | — | Versión para la Mac M4 |
 | — | Transcripción en GPU (opcional) | No | Spike R8: Const-me/Whisper (rápido) o whisper.cpp Vulkan (compilar) | Solo si Job quiere liberar la CPU |
 
 **MVP = Fases 0 a 3.** La primera pasada automática completa existe al final de la Fase 1. Cambios de orden respecto a v0.2: la evaluación de herramientas reusables entra **antes** de cada fase que las usa (1b, inicio de 2, antes de 4-7); la biblioteca de sonidos y LUTs es **compartida** por la agencia y la oficina FCB (decisión de Job); lo restrictivo va a `docs/licencias-permiso-pendiente.md` y entra apagado y reemplazable.
@@ -112,7 +114,7 @@ Carpeta: `app/` dentro de este repo (`app/src/main`, `app/src/preload`, `app/src
 | **2.4** | **Revisión**: reproductor `<video>` con el proxy por `bmedit-media://`, línea de tiempo virtual que salta los cortes (ADR-005, `requestVideoFrameCallback`; referencia de cálculo: `sync.ts`/`timeline.ts` de dawn-cut), cortina antes/después, 3 ganchos, semáforo con veredicto y lista de decisiones, aprobar → exportar. Prueba de humo de rendimiento: transcripción de ~1 500 palabras (video de 10 min) sin saltos de reproducción ni bloqueo de la UI | Medido y anotado en `spike/RESULTADOS-fase2.md` (sin cifras inventadas); plan B de la línea de tiempo (react-timeline-editor) si falla |
 | **2.5** | **Exportar y Estilos (solo lectura)**: perfil, fps, progreso, resultado con próximos pasos, disco lleno; lista de estilos del espacio | Exportar a `final/` con el motor real |
 | **2.6** | **Ajustes → Rendimiento** igual al boceto: 4 modos, tabla por tarea desde `perf.table` (no escrita en la UI), columna "Medido en esta PC", videos a la vez 1-3, hardware detectado, fila "Falta modelo" | Cambiar de modo cambia la tabla y el dispositivo en el registro; forzar fallo del codificador GPU vuelve a CPU |
-| **2.7** | **Lanzador `Abrir Editor.bat`** de una sola línea (S-04), Python embebido oficial para darle regla de firewall propia (pendiente en `motor/ENTORNO.md`) y pruebas E2E completas | Job hace el flujo completo en ambos espacios sin internet |
+| **2.7** | **Instalador único de Windows (ADR-017 §1)**, en lugar del lanzador `.bat`: electron-builder NSIS por máquina en `C:\Program Files\BMEdit\`; Python embebido oficial (`python-3.11.9-embed-amd64.zip`, hash fijado) con el motor y sus dependencias del lockfile con hashes; ffmpeg/ffprobe, `whisper-cli.exe` Vulkan y `deep-filter.exe` verificados contra `tools.json`; modelos y biblioteca compartida como componentes en `C:\ProgramData\BMEdit\` (solo lectura); grupo de reglas "BMEdit (sin internet)" creado con elevación (cierra F-1); fusibles `OnlyLoadAppFromAsar` y `EnableEmbeddedAsarIntegrityValidation`; desinstalador que nunca toca los espacios; las rutas de `%LOCALAPPDATA%\bmedit\bin|models` se mantienen solo en desarrollo. Pruebas E2E completas sobre la versión instalada | En **Windows Sandbox sin red**: instalar con un solo archivo, editar un clip de prueba de punta a punta, comprobar las reglas de firewall y el canario sin red, desinstalar y verificar que no queda nada fuera de lo esperado; tamaño real medido (límite de NSIS por verificar); `security-guardian` firma el empaquetado (condición de la firma 2.1). Luego Job hace el flujo completo en ambos espacios sin internet |
 
 Estado 2.1 (2026-11-24): HECHA en lo funcional. `bmedit serve` (protocolo `bmedit.ipc/1`) en `motor/bmedit/serve.py`; cliente, controlador, protocolo `bmedit-media://` real y panel de depuración en `app/`. Pendiente: nueva revisión de `security-guardian` (condición 5 de la firma 2.0) antes de fusionar a otra rama; la fase 2.3 agrega arrastrar un archivo real (la ruta solo entra por `source.path` de `job.start`, ya implementado y probado en el motor).
 
@@ -169,6 +171,26 @@ Tareas (sobre la app de la Fase 2, ADR-016: selección de palabras adaptada de C
 
 Pruebas: borrar frase = corte; corregir "rasasi" sin cambiar tiempos; mover y quitar un SFX; apagar el denoise de un clip y verlo en el render; cierre a mitad de tarea y recuperación; 50 pasos de deshacer.
 
+### Editor de estilos y archivos `.bmstyle` (ADR-018), dentro de la Fase 3
+| # | Tarea | Aceptación |
+|---|---|---|
+| 3.E1 | Motor: `style.save` (con `base_rev`), `style.duplicate`, historial de versiones del paquete, conversión de versiones del esquema | Pruebas: guardar con valor fuera de rango → error por campo; conflicto de `base_rev`; volver a una versión anterior |
+| 3.E2 | UI: formulario generado desde `style.schema.json` por secciones (Cortes, Subtítulos, Gancho, Resaltados, Sonidos, Luz/color/audio, Formatos); fuentes, sonidos y LUTs elegidos de la biblioteca compartida con su licencia; vista previa en vivo + "Ver exacto" de 5 s | Job crea un estilo nuevo duplicando `base-barketing`, cambia altura y color de subtítulos, lo ve en la vista previa y lo usa en una pasada automática, sin tocar archivos |
+| 3.E3 | Exportar/importar `.bmstyle`: `style.export`, `style.import_preview`, `style.import`; huella corta visible; casilla "Quitar logos y datos de marca"; aviso al importar datos de marca de otro espacio; importado entra "sin revisar" | Exportar en la PC de Job e importar en otra PC (o Windows Sandbox) con la misma huella; las pruebas hostiles de ADR-018 (zip-slip, symlink, tamaño, `.cube` gigante, fuente corrupta, extensión falsa, regex maliciosa, id duplicado) se rechazan; `security-guardian` firma la importación |
+
+---
+
+## Fase 3.5: Actualizador y canal de versiones (ADR-017 §2-3), justo después del MVP
+
+| # | Tarea | Aceptación |
+|---|---|---|
+| 3.5.1 | Proceso de versión: build desde commit etiquetado en máquina limpia o Windows Sandbox; `manifest.json` (componentes, SHA-256, notas en español) firmado con Ed25519; clave privada fuera del repo (USB + gestor de contraseñas de Job) | Un manifiesto con un byte cambiado o firmado con otra clave se rechaza |
+| 3.5.2 | `BMEdit-Actualizador.exe`: programa aparte, solo corre cuando Job lo abre; descarga del repo privado de versiones (token de solo lectura cifrado con DPAPI) solo los componentes que cambiaron; verifica firma y hashes; instala en carpeta de versión paralela con elevación; conserva la anterior; "Volver a la versión anterior" | Actualizar 1.0 → 1.1 y volver a 1.0 en Windows Sandbox; con el token mal o sin red, mensaje claro y nada cambia; el editor sigue sin red (canario) |
+| 3.5.3 | "Actualizar desde carpeta o USB" con la misma verificación (oficina FCB) | Misma versión instalada desde USB sin red |
+| 3.5.4 | Rutina mensual del canal: vigilar orígenes (Electron, Python, dependencias, ffmpeg, whisper.cpp, DeepFilterNet, modelos), cuarentena + aduana, fijar hashes, pruebas completas con clips fijos (mismos cortes y subtítulos, loudness, tiempos), firma `FIRMA-version-<x>.md`, OK de Job, publicar en canal "prueba" y luego "estable" | Primera versión publicada siguiendo la lista completa, con evidencia |
+
+Pendiente de Job para esta fase: crear el repo privado `editor-offline-releases`; generar y guardar la clave Ed25519.
+
 **Aceptación del MVP:** 10 videos reales hechos con el flujo automático; se anotan % exportados sin cambios, % de ganchos n.º 1 elegidos y minutos por video; `security-guardian` firma (dependencias, secretos, `.gitignore`, repo privado si ya existe, prueba sin red).
 
 ---
@@ -176,11 +198,11 @@ Pruebas: borrar frase = corte; corregir "rasasi" sin cambiar tiempos; mover y qu
 ## Después del MVP
 
 - **Fase 4 — Más estilos y formatos:** Gabriel B, C, D, G, H, I (superposiciones, contador, marcas, cierre B/N; plantillas PNG, ADR-010); `clip-video-largo`; `cabeza-parlante-tarjetas` (HyperFrames local; fuentes por verificar, ADR-012). Recorte de fondo de frascos solo tras aduana.
-- **Fase 5 — Estilo desde ejemplo (ADR-011):** analizador offline; primero se valida contra los 11 videos de Gabriel; luego crea `cache-ediciones-agencia` desde los finales aprobados de Caché.
+- **Fase 5 — Estilo desde ejemplo (ADR-011):** analizador offline; primero se valida contra los 11 videos de Gabriel; luego crea `cache-ediciones-agencia` desde los finales aprobados de Caché. El borrador se abre en el editor de estilos (ADR-018) marcado "sin revisar", con la confianza de cada valor al lado del campo.
 - **Fase 6 — "Calidad máxima" (ADR-014 Nivel 2):** solo si M13 da tiempos y calidad aceptables; botón opcional con tiempo estimado.
 - **Fase 7 — Sugerencias con IA local (ADR-004):** medir (M10) y, si pasa, clips en videos largos y ganchos sugeridos.
-- **Fase 8 — Mac e instalador:** Mac de Job Apple M4 16 GB (dato de la oficina); `h264_videotoolbox`; venv arm64; ffmpeg por ruta configurada; instaladores Windows y Mac (firma opcional US$99/año en Mac).
-- **Extras en línea (siempre opcionales, ADR-008):** ninguno planificado.
+- **Fase 8 — Mac:** Mac de Job Apple M4 16 GB (dato de la oficina); `h264_videotoolbox`; Python arm64 embebido; ffmpeg por ruta configurada; `.dmg` (notarización US$99/año o sin firmar) con el mismo actualizador y formato de versión (ADR-017). El instalador de Windows ya no está aquí: pasó a la tarea 2.7. Firma Authenticode de Windows opcional (costo NO DISPONIBLE).
+- **Extras en línea (siempre opcionales, ADR-008):** el único es el Actualizador (ADR-017, Fase 3.5), un programa aparte que solo corre cuando Job lo abre; el editor sigue sin red.
 - **CapCut:** posibilidad futura de exportar a CapCut. Por verificar. No se trabaja ahora.
 
 ## Lo que queda manual (por diseño)

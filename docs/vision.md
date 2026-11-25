@@ -1,6 +1,6 @@
 # Editor de Video Offline: la visión
 
-Fecha: 2026-11-23 (v0.2, con los comentarios de Job sobre el boceto) · Estado: plan listo, nada construido · Para: Job y `web-designer`
+Fecha: 2026-11-23 (v0.2) · Actualizada 2026-11-25 (v0.3: instalador, actualizador y editor de estilos) · Estado: el motor y las primeras pantallas de la app ya existen; sigue la pantalla "Nuevo video" · Para: Job y `web-designer`
 
 ## En una frase
 
@@ -17,6 +17,8 @@ Le das el material grabado y **el programa edita solo**: quita silencios, muleti
 7. **CapCut:** posibilidad futura de exportar a CapCut. Por verificar. No se trabaja ahora.
 8. **Luz, color y sonido mejorados automáticamente** (ver "La mejor calidad posible" abajo).
 9. **Usar procesador y tarjeta de video a la vez** (ver "Velocidad" abajo).
+10. **Un solo instalador y un actualizador aparte** (2026-11-25; ver "Instalar y actualizar" abajo).
+11. **Crear y compartir estilos sin programar** (2026-11-25; ver "Crear y compartir estilos" abajo).
 
 ## Qué hará
 
@@ -104,6 +106,23 @@ Los promocionales que se arman desde cero con HyperFrames (promos de producto) n
 - Los sonidos propios de Gabriel: **NO DISPONIBLES** (nunca se compartieron).
 - **Música:** la cama musical hecha por nosotros (CC0) se incluye. Las pistas de Mixkit y "Classique" (YouTube Audio Library) que aprobaste se quedan en sus proyectos y **no se incluyen** hasta guardar su licencia.
 
+## Instalar y actualizar
+
+**Instalar:** un solo archivo, `BMEdit-Setup.exe`. Lo abres, aceptas el permiso de administrador una vez y deja todo listo: el programa, el motor de edición, las herramientas de video, el reconocimiento de voz que usa la tarjeta de video, el limpiador de voz, la biblioteca de sonidos y LUTs, y las reglas del firewall de Windows que impiden que el editor se conecte a internet. No necesitas tener Python ni nada instalado antes. Como los modelos pesan varios GB, puede que el instalador venga en una carpeta con sus componentes al lado; igual ejecutas un solo archivo. Funciona desde un USB, sin internet. Windows puede mostrar un aviso azul al abrirlo la primera vez (porque el instalador no está firmado con un certificado comprado): se pulsa "Más información → Ejecutar de todos modos".
+
+**Desinstalar:** desde Windows, como cualquier programa. Quita el programa y las reglas del firewall; **nunca borra tus proyectos ni tus videos**.
+
+**Actualizar:** el editor nunca se conecta solo. Hay un programa aparte, **"Actualizador"**, que solo funciona cuando tú lo abres y tienes internet. Descarga versiones **hechas y probadas por nosotros** (no directo de internet), revisa que nadie las haya cambiado (firma digital) y guarda la versión anterior por si quieres volver atrás con un botón. En la oficina sin internet, la misma actualización se lleva en un USB.
+
+**"Lo más nuevo cuando se pueda":** cada mes revisamos si salieron versiones nuevas de las herramientas (el motor de la ventana, el reconocimiento de voz, ffmpeg, el limpiador de voz, los modelos). Pasan por la revisión de seguridad y por todas las pruebas, incluida una de "el mismo video sale igual o mejor". Solo entonces se publica, primero en tu PC y luego en la oficina. Si algo urgente de seguridad sale antes, no se espera al mes.
+
+## Crear y compartir estilos
+
+- **Editor de estilos:** en la pantalla Estilos eliges uno y pulsas "Duplicar" o "Editar". Ves controles simples (deslizadores, colores, interruptores) agrupados en Cortes, Subtítulos, Gancho, Resaltados, Sonidos, Luz/color/audio y Formatos. Los sonidos, LUTs y fuentes se eligen de la biblioteca, con su licencia a la vista. A la derecha ves cómo queda en un cuadro de muestra y, con "Ver exacto", 5 segundos renderizados de verdad. Si pones un valor que no tiene sentido, el campo te lo dice. Cada vez que guardas queda la versión anterior por si quieres volver.
+- **Compartir:** "Exportar como archivo" crea un solo archivo `.bmstyle` que puedes mandar por WhatsApp, USB o correo a la otra oficina o a otra PC. Al exportar puedes quitar logos y datos de la marca para compartir solo "la receta".
+- **Importar:** al abrir un `.bmstyle` ves primero qué trae y una **huella** corta (por ejemplo `BMS-7F3A-91C2`): si coincide con la que te dijo quien lo mandó, nadie lo cambió en el camino. El archivo solo puede traer datos (ajustes, imágenes, fuentes, sonidos, LUTs), nunca programas. Entra desactivado hasta que lo revisas y guardas.
+- **Estilo desde un ejemplo** (más adelante): el borrador que sale de un video de referencia se abre en este mismo editor, con la confianza de cada valor al lado.
+
 ## Pantallas (para web-designer)
 
 | # | Pantalla | Qué muestra | Acciones |
@@ -120,7 +139,10 @@ Los promocionales que se arman desde cero con HyperFrames (promos de producto) n
 | 10 | **Exportar** | Destino `final/`, perfil, tarjeta de video, paquete para otro editor | Exportar, abrir carpeta |
 | 11 | **Estilos** | Estilos del espacio activo con vista previa; origen (programa, agencia, cliente, marca, "desde ejemplo") | Ver, duplicar, editar, predeterminado |
 | 12 | **Estilo desde ejemplo** (fase posterior) | Video de referencia; lo medido con su nivel de confianza (alto, medio, bajo, no medible); borrador del estilo | Ajustar valores, guardar como estilo |
-| 13 | **Ajustes y modelos** | **Rendimiento**: 4 modos (Automático, Repartir CPU + GPU, Priorizar GPU, Solo CPU), hardware detectado, tabla "Tarea · Lo hace · Medido en esta PC", videos a la vez (1-3); modelos instalados; carpetas; "Calidad máxima" (instalada o no); "extras con internet" (apagado; vacío por ahora) | Cambiar ajuste, cambiar modelo, revisar carpetas |
+| 13 | **Ajustes y modelos** | **Rendimiento**: 4 modos (Automático, Repartir CPU + GPU, Priorizar GPU, Solo CPU), hardware detectado, tabla "Tarea · Lo hace · Medido en esta PC", videos a la vez (1-3); modelos instalados; carpetas; "Calidad máxima" (instalada o no); **Versión**: versión instalada, fecha, reglas del firewall activas o no, botón "Abrir actualizador" | Cambiar ajuste, cambiar modelo, revisar carpetas, abrir actualizador |
+| 14 | **Editor de estilo** (dentro de Estilos) | Secciones con controles simples generados de las reglas del estilo; biblioteca de sonidos/LUTs/fuentes con licencia; vista previa en vivo y "Ver exacto"; historial de versiones | Guardar, duplicar, volver a una versión, exportar como archivo |
+| 15 | **Importar estilo** (vista previa) | Qué trae el archivo (formatos, fuentes, sonidos, LUTs, logos), huella corta, avisos (p. ej. "trae logos de una marca de la otra oficina"), recursos que faltan en esta PC | Importar (queda "sin revisar"), cancelar |
+| 16 | **Actualizador** (programa aparte) | Versión instalada y disponible, notas en español, tamaño de la descarga, origen (internet o carpeta/USB), resultado de la verificación | Buscar, actualizar, actualizar desde USB, volver a la versión anterior |
 
 Notas de diseño: interfaz oscura; el video vertical siempre protagonista; el color del espacio siempre visible; un solo botón principal por pantalla; textos en español sin jerga técnica.
 
