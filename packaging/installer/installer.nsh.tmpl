@@ -35,7 +35,9 @@
 
   DetailPrint "BMEdit: reglas de firewall (@GROUP@)"
   !insertmacro bmeditPowerShell
+  !ifdef BMEDIT_MACHINE
   bmedit_fw_retry:
+  !endif
   nsExec::ExecToLog '"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\firewall.ps1" -Action add -InstallDir "$INSTDIR" -Group "@GROUP@"'
   Pop $0
   ${If} $0 != "0"
